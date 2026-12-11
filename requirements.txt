@@ -1,0 +1,7 @@
+flet>=0.25.0
+pandas>=2.2.0
+pillow>=10.2.0
+pytest>=8.0.0
+pyobjc-framework-Vision; sys_platform == 'darwin'
+pyobjc-framework-Quartz; sys_platform == 'darwin'
+easyocr>=1.7.1; sys_platform != 'darwin'

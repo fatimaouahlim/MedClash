@@ -1,0 +1,11 @@
+# Virtual environment & Python caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# macOS metadata
+.DS_Store
+
+# Raw DDInter 2.0 CSV datasets (large source files; SQLite DB is tracked)
+data/raw/
