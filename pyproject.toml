@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medclash"
+version = "0.1.0"
+description = "MedClash - Détecteur hybride d'interactions médicamenteuses et alimentaires"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "flet==1.1.4",
+    "google-genai==3.9.0",
+    "httpx==0.29.0",
+    "pillow==13.0.0",
+    "python-dotenv==1.2.4",
+    "requests==2.34.2",
+]
+
+[tool.flet]
+org = "com.genhacks.medclash"
+product = "MedClash"
+
+[tool.flet.app]
+path = "."
+exclude = [
+    ".env",
+    ".env.*",
+    ".venv",
+    ".git",
+    ".pytest_cache",
+    "tests",
+    "**/__pycache__",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "live: tests making real network calls (skipped by default)",
+]
+addopts = "-m 'not live'"
