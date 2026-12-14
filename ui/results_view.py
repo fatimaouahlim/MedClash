@@ -360,14 +360,15 @@ def _copy_pair_label(pair: Mapping[str, Any]) -> tuple[str, str]:
     status = _string(pair.get("status"))
     severity = _string(pair.get("severity")).casefold()
     if status == "interaction_found":
-        if any(
+        color = _string(pair.get("color")).casefold()
+        if color == "red" or any(
             token in severity
             for token in ("major", "severe", "high", "grave", "élevée")
         ):
             return "ROUGE", title
-        if any(
+        if color == "yellow" or any(
             token in severity
-            for token in ("moderate", "medium", "modérée", "yellow", "jaune")
+            for token in ("moderate", "medium", "modérée", "minor", "mineure", "yellow", "jaune")
         ):
             return "JAUNE", title
         return "À VÉRIFIER", title
@@ -890,6 +891,8 @@ def _interaction_pair(
     card_bg, badge_fg, badge_text = palette.get(
         label, ("#F3F4F6", "#374151", "À VÉRIFIER")
     )
+    if label == "JAUNE" and "mineur" in _string(pair.get("severity")).casefold():
+        badge_text = "JAUNE — Prudence (mineure)"
 
     title_row = ft.Row(
         controls=[

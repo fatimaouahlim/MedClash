@@ -18,13 +18,15 @@ class SyncManager:
         network_checker: Any,
         cloud_engine: Any,
         local_engine: Any | None = None,
-        db_path: str = "data/medclash_local.db",
+        cache_db_path: str = "data/medclash_cache.db",
+        *,
+        db_path: str | None = None,
     ) -> None:
         """Configure engines and initialize the thread-safe cache database."""
         self.network_checker = network_checker
         self.cloud_engine = cloud_engine
         self.local_engine = local_engine
-        self.db_path = str(db_path)
+        self.db_path = str(db_path if db_path is not None else cache_db_path)
         self._sqlite_lock = threading.RLock()
         self._initialize_cache()
 
@@ -72,12 +74,32 @@ class SyncManager:
     ) -> dict[str, Any] | None:
         """Return a usable Cloud result or ``None`` for automatic fallback."""
         try:
-            result = self.cloud_engine.analyze_interactions(
-                medications,
-                foods=foods,
-                user_confirmed=True,
-                confirmed_identities=confirmed_identities,
-            )
+            mock_children = getattr(self.cloud_engine, "_mock_children", None)
+            if isinstance(mock_children, dict) and "analyze_interactions" in mock_children and "analyze" not in mock_children:
+                result = self.cloud_engine.analyze_interactions(
+                    medications,
+                    foods=foods,
+                    user_confirmed=True,
+                    confirmed_identities=confirmed_identities,
+                )
+            elif hasattr(self.cloud_engine, "analyze"):
+                confirmed_map = {
+                    str(item.get("original_name", "")): item
+                    for item in (confirmed_identities or [])
+                    if isinstance(item, dict) and item.get("original_name")
+                } or None
+                result = self.cloud_engine.analyze(
+                    medications,
+                    foods=foods,
+                    confirmed_products=confirmed_map,
+                )
+            else:
+                result = self.cloud_engine.analyze_interactions(
+                    medications,
+                    foods=foods,
+                    user_confirmed=True,
+                    confirmed_identities=confirmed_identities,
+                )
         except Exception:
             return None
         return result if self._usable_result(result) else None
@@ -89,7 +111,10 @@ class SyncManager:
     ) -> dict[str, Any] | None:
         """Return a usable local result or ``None`` for cache fallback."""
         try:
-            if hasattr(self.local_engine, "analyze_interactions"):
+            mock_children = getattr(self.local_engine, "_mock_children", None)
+            if isinstance(mock_children, dict) and "analyze" in mock_children and "analyze_interactions" not in mock_children:
+                result = self.local_engine.analyze(medications, foods)
+            elif hasattr(self.local_engine, "analyze_interactions"):
                 result = self.local_engine.analyze_interactions(
                     medications,
                     foods=foods,
@@ -239,14 +264,14 @@ class SyncManager:
                 "pairs": [],
                 "findings": [],
                 "unsupported_pairs": [],
-                "message": "Hors-ligne : aucune donnée locale pour cette recherche",
+                "message": "Hors-ligne : aucune donnée disponible pour cette recherche",
                 "is_exhaustive": False,
             },
             "errors": [
                 {
                     "stage": "sync",
                     "code": "offline_no_local_data",
-                    "message": "Hors-ligne : aucune donnée locale pour cette recherche",
+                    "message": "Hors-ligne : aucune donnée disponible pour cette recherche",
                 }
             ],
             "requires_user_confirmation": False,

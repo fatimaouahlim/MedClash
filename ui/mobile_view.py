@@ -8,7 +8,13 @@ from typing import Any
 import flet as ft
 
 from services.cloud_engine import CloudEngine
+from services.cloud_ocr import CloudOCRService
+from services.explainer import Explainer
+from services.gemini_service import GeminiService
+from services.ingredient_resolver import IngredientResolver, ResolverError
+from services.interaction_store import InteractionStore
 from services.network_checker import NetworkChecker
+from services.openfda_service import OpenFDAService
 from services.sync_manager import SyncManager
 from ui.home_view import FOOD_OPTIONS, build_home_view
 from ui.results_view import build_results_view
@@ -62,10 +68,47 @@ def _confirmed_identity_records(
             {
                 "original_name": str(medication.get("original_name", "")),
                 "name": candidate["name"].strip(),
+                "rxnorm_name": str(candidate.get("normalized_name") or candidate["name"]).strip(),
+                "display_name_fr": str(candidate.get("display_name_fr") or candidate["name"]).strip(),
                 "rxcui": candidate["rxcui"].strip(),
+                "ingredients": list(candidate.get("ingredients") or []),
             }
         )
     return records, missing_selection
+
+
+def _resolve_medications_for_ui(
+    resolver: IngredientResolver, names: list[str]
+) -> dict[str, Any]:
+    """Resolve medication names into UI-compatible candidate lists."""
+    medications: list[dict[str, Any]] = []
+    for name in names:
+        try:
+            products = resolver.resolve(name)
+        except ResolverError as exc:
+            return {
+                "status": "error",
+                "medications": [],
+                "errors": [{"stage": "rxnorm", "code": "resolver_error", "message": str(exc)}],
+            }
+        candidates = [
+            {
+                "name": p.display_name_fr,
+                "normalized_name": p.rxnorm_name,
+                "display_name_fr": p.display_name_fr,
+                "rxcui": p.rxcui,
+                "ingredients": list(p.ingredients),
+            }
+            for p in products
+        ]
+        medications.append(
+            {
+                "original_name": name,
+                "identity_status": "matched" if len(candidates) == 1 else ("ambiguous" if candidates else "not_found"),
+                "candidates": candidates,
+            }
+        )
+    return {"status": "partial", "medications": medications, "errors": []}
 
 
 def _candidate_label(candidate: Mapping[str, Any]) -> str:
@@ -118,7 +161,13 @@ def build_mobile_app(page: ft.Page) -> None:
     page.padding = 0
     page.theme = ft.Theme(color_scheme_seed=_BLUE)
 
-    engine = CloudEngine()
+    gemini_service = GeminiService()
+    cloud_ocr_service = CloudOCRService()
+    resolver = IngredientResolver(cache_db_path="data/medclash_cache.db")
+    store = InteractionStore("data/medclash_local.db")
+    explainer = Explainer(gemini_service)
+    openfda = OpenFDAService()
+    engine = CloudEngine(resolver, store, explainer, openfda=openfda)
     network_checker = NetworkChecker()
     sync_manager = SyncManager(network_checker, engine)
     medication_fields = [
@@ -181,7 +230,7 @@ def build_mobile_app(page: ft.Page) -> None:
     )
 
     def has_gemini_key() -> bool:
-        config_err = getattr(engine.gemini_service, "_configuration_error", None)
+        config_err = getattr(gemini_service, "_configuration_error", None)
         if isinstance(config_err, dict) and config_err.get("code") == "missing_api_key":
             return False
         return True
@@ -194,8 +243,8 @@ def build_mobile_app(page: ft.Page) -> None:
         if isinstance(stored, str) and stored.strip():
             state["stored_gemini_key"] = stored.strip()
             gemini_key_field.value = stored.strip()
-            engine.gemini_service.configure_api_key(stored.strip())
-            engine.cloud_ocr_service.configure_api_key(stored.strip())
+            gemini_service.configure_api_key(stored.strip())
+            cloud_ocr_service.configure_api_key(stored.strip())
             render()
 
     async def save_gemini_key(_: ft.ControlEvent) -> None:
@@ -209,8 +258,8 @@ def build_mobile_app(page: ft.Page) -> None:
             page.show_dialog(ft.SnackBar("Impossible d'enregistrer la clé"))
             return
         state["stored_gemini_key"] = key_value
-        engine.gemini_service.configure_api_key(key_value or None)
-        engine.cloud_ocr_service.configure_api_key(key_value or None)
+        gemini_service.configure_api_key(key_value or None)
+        cloud_ocr_service.configure_api_key(key_value or None)
         page.show_dialog(
             ft.SnackBar(
                 "Clé Gemini enregistrée"
@@ -318,7 +367,8 @@ def build_mobile_app(page: ft.Page) -> None:
         await refresh_network_status()
         try:
             result = await asyncio.to_thread(
-                engine.resolve_medications,
+                _resolve_medications_for_ui,
+                resolver,
                 medication_names,
             )
         except (OSError, RuntimeError, TypeError, ValueError):
@@ -373,22 +423,18 @@ def build_mobile_app(page: ft.Page) -> None:
         render()
         try:
             ocr_result = await asyncio.to_thread(
-                engine.ocr_service.analyze_prescription,
+                cloud_ocr_service.analyze_prescription,
                 selected_file.path,
             )
-            preflight = engine.analyze_prescription(ocr_result)
+            preflight = ocr_result
         except (OSError, RuntimeError, TypeError, ValueError):
             state["result"] = error_result(
                 "Prescription reading could not be completed. Please try again."
             )
             state["active_tab"] = 1
         else:
-            extracted = ocr_result.get("medications")
-            has_duplicate_error = any(
-                isinstance(item, Mapping)
-                and item.get("code") == "ambiguous_ocr_records"
-                for item in preflight.get("errors", [])
-            )
+            extracted = ocr_result.get("medications") if isinstance(ocr_result, Mapping) else None
+            has_duplicate_error = False
             if (
                 ocr_result.get("status") == "error"
                 or not isinstance(extracted, list)
@@ -465,7 +511,8 @@ def build_mobile_app(page: ft.Page) -> None:
             render()
             try:
                 preflight = await asyncio.to_thread(
-                    engine.resolve_medications,
+                    _resolve_medications_for_ui,
+                    resolver,
                     [item["name"] for item in confirmations],
                 )
             except (OSError, RuntimeError, TypeError, ValueError):
@@ -513,36 +560,12 @@ def build_mobile_app(page: ft.Page) -> None:
         render()
         await refresh_network_status()
         try:
-            if resolution.get("kind") == "direct":
-                result = await asyncio.to_thread(
-                    sync_manager.analyze,
-                    [record["original_name"] for record in records],
-                    confirmed_identities=records,
-                    foods=selected_foods(),
-                )
-            else:
-                confirmations = resolution.get("confirmations", [])
-                selected_by_name = {
-                    item["original_name"].casefold(): item for item in records
-                }
-                selected_confirmations = [
-                    {
-                        **item,
-                        "normalized_name": selected_by_name[
-                            item["name"].casefold()
-                        ]["name"],
-                        "rxcui": selected_by_name[item["name"].casefold()][
-                            "rxcui"
-                        ],
-                    }
-                    for item in confirmations
-                ]
-                result = await asyncio.to_thread(
-                    engine.analyze_prescription,
-                    state["ocr_result"],
-                    confirmed_medications=selected_confirmations,
-                    foods=selected_foods(),
-                )
+            result = await asyncio.to_thread(
+                sync_manager.analyze,
+                [record["original_name"] for record in records],
+                confirmed_identities=records,
+                foods=selected_foods(),
+            )
         except (OSError, RuntimeError, TypeError, ValueError):
             result = error_result(
                 "The confirmed RxNorm identities could not be analyzed. "
