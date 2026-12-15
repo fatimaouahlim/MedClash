@@ -76,6 +76,8 @@ class InteractionItem:
         summary: Concise patient-facing explanation (2 sentences max).
         pharmacist_question: Actionable question the user can ask a pharmacist.
         source: Clinical or regulatory reference supporting the finding.
+        mechanism: Optional pharmacological reason explaining why the pair interacts.
+        openfda_excerpt: Optional official OpenFDA safety/interaction excerpt.
     """
 
     pair: str
@@ -83,6 +85,8 @@ class InteractionItem:
     summary: str
     pharmacist_question: str
     source: str
+    mechanism: str = ""
+    openfda_excerpt: str = ""
 
     def __post_init__(self) -> None:
         if self.severity not in VALID_SEVERITIES:
@@ -104,6 +108,8 @@ class InteractionItem:
             summary=str(data["summary"]),
             pharmacist_question=str(data["pharmacist_question"]),
             source=str(data["source"]),
+            mechanism=str(data.get("mechanism", "")),
+            openfda_excerpt=str(data.get("openfda_excerpt", "")),
         )
 
 
@@ -116,12 +122,14 @@ class AnalysisResult:
         normalized_drugs: Active substance names resolved from user inputs.
         interactions: Detected drug-drug and drug-food interactions.
         unknown_drugs: Input medication names that could not be matched.
+        rxnorm_ids: Optional mapping of normalized active molecule -> RxNorm RxCUI.
     """
 
     mode: AnalysisMode
     normalized_drugs: list[str] = field(default_factory=list)
     interactions: list[InteractionItem] = field(default_factory=list)
     unknown_drugs: list[str] = field(default_factory=list)
+    rxnorm_ids: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.mode not in VALID_ANALYSIS_MODES:
@@ -152,6 +160,7 @@ class AnalysisResult:
                 for item in raw_interactions
             ],
             unknown_drugs=list(data.get("unknown_drugs", [])),
+            rxnorm_ids=dict(data.get("rxnorm_ids", {})),
         )
 
 

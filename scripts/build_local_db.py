@@ -9,12 +9,21 @@ drug-food interactions, creates SQLite indexes, and prints summary statistics.
 from __future__ import annotations
 
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
+import sys
+
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from scripts.clinical_explanations import explain_drug_interaction
+
 RAW_DATA_DIR = PROJECT_ROOT / "data" / "raw"
+OPENFDA_CACHE_PATH = PROJECT_ROOT / "data" / "openfda_cache.json"
 DB_PATH = PROJECT_ROOT / "data" / "medclash_local.db"
 
 SEVERITY_MAPPING: dict[str, str] = {
@@ -463,18 +472,43 @@ def _prepare_interactions(raw_df: pd.DataFrame) -> tuple[pd.DataFrame, set[str]]
     df = df.sort_values(by="priority", ascending=False)
     df = df.drop_duplicates(subset=["drug_a", "drug_b"], keep="first").copy()
 
+    explanations = [
+        explain_drug_interaction(a, b, sev)
+        for a, b, sev in zip(df["drug_a"], df["drug_b"], df["severity"])
+    ]
+    mechanisms = [mech for _, mech in explanations]
+    generated_summaries = [summary for summary, _ in explanations]
+
     empty_desc_mask = df["description"] == ""
     if empty_desc_mask.any():
-        df.loc[empty_desc_mask, "description"] = df.loc[empty_desc_mask].apply(
-            lambda row: SEVERITY_DEFAULT_DESCRIPTIONS[row["severity"]].format(
-                drug_a=row["drug_a"],
-                drug_b=row["drug_b"],
-            ),
-            axis=1,
-        )
+        df.loc[empty_desc_mask, "description"] = [
+            summary
+            for summary, is_empty in zip(generated_summaries, empty_desc_mask)
+            if is_empty
+        ]
+    df["mechanism"] = mechanisms
 
-    df = df[["drug_a", "drug_b", "severity", "description"]].reset_index(drop=True)
+    df = df[["drug_a", "drug_b", "severity", "description", "mechanism"]].reset_index(drop=True)
     return df, all_drugs
+
+
+def _load_openfda_cache(cache_path: Path) -> list[tuple[str, str, str, str, str]]:
+    """Load cached OpenFDA drug labels and RxNorm RxCUIs if available."""
+    if not cache_path.is_file():
+        return []
+    raw = json.loads(cache_path.read_text(encoding="utf-8"))
+    rows: list[tuple[str, str, str, str, str]] = []
+    for drug_name, entry in sorted(raw.items()):
+        rows.append(
+            (
+                str(drug_name).strip().lower(),
+                str(entry.get("rxnorm_rxcui", "")).strip(),
+                str(entry.get("drug_interactions_text", "")).strip(),
+                str(entry.get("boxed_warning", "")).strip(),
+                str(entry.get("source_url", "")).strip(),
+            )
+        )
+    return rows
 
 
 def _prepare_synonyms(csv_drugs: set[str]) -> list[tuple[str, str]]:
@@ -503,6 +537,7 @@ def build_database(
     raw_df = _load_ddinter_frames(raw_dir)
     interactions_df, csv_drugs = _prepare_interactions(raw_df)
     synonyms_rows = _prepare_synonyms(csv_drugs)
+    openfda_rows = _load_openfda_cache(OPENFDA_CACHE_PATH)
 
     food_rows = sorted(
         {
@@ -537,7 +572,8 @@ def build_database(
                     drug_a TEXT NOT NULL,
                     drug_b TEXT NOT NULL,
                     severity TEXT NOT NULL,
-                    description TEXT NOT NULL
+                    description TEXT NOT NULL,
+                    mechanism TEXT NOT NULL DEFAULT ''
                 );
 
                 CREATE TABLE food_interactions (
@@ -546,6 +582,14 @@ def build_database(
                     food_item TEXT NOT NULL,
                     severity TEXT NOT NULL,
                     advice TEXT NOT NULL
+                );
+
+                CREATE TABLE openfda_labels (
+                    drug_name TEXT PRIMARY KEY,
+                    rxnorm_rxcui TEXT NOT NULL DEFAULT '',
+                    drug_interactions_text TEXT NOT NULL DEFAULT '',
+                    boxed_warning TEXT NOT NULL DEFAULT '',
+                    source_url TEXT NOT NULL DEFAULT ''
                 );
                 """
             )
@@ -557,8 +601,8 @@ def build_database(
 
             conn.executemany(
                 """
-                INSERT INTO drug_interactions (drug_a, drug_b, severity, description)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO drug_interactions (drug_a, drug_b, severity, description, mechanism)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 interactions_df.itertuples(index=False, name=None),
             )
@@ -570,6 +614,17 @@ def build_database(
                 """,
                 food_rows,
             )
+
+            if openfda_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO openfda_labels (
+                        drug_name, rxnorm_rxcui, drug_interactions_text, boxed_warning, source_url
+                    )
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    openfda_rows,
+                )
 
             conn.executescript(
                 """
@@ -592,6 +647,7 @@ def build_database(
         ).fetchone()[0]
         ddi_count = conn.execute("SELECT COUNT(*) FROM drug_interactions").fetchone()[0]
         food_count = conn.execute("SELECT COUNT(*) FROM food_interactions").fetchone()[0]
+        openfda_count = conn.execute("SELECT COUNT(*) FROM openfda_labels").fetchone()[0]
 
     db_size_bytes = db_path.stat().st_size
     stats: dict[str, int | float] = {
@@ -599,6 +655,7 @@ def build_database(
         "unique_generics_count": int(generic_count),
         "drug_interactions_count": int(ddi_count),
         "food_interactions_count": int(food_count),
+        "openfda_labels_count": int(openfda_count),
         "db_size_mb": round(db_size_bytes / (1024 * 1024), 2),
         "db_size_bytes": int(db_size_bytes),
     }
@@ -614,6 +671,7 @@ def main() -> None:
     print(f"Total drug synonyms    : {stats['synonyms_count']}")
     print(f"Drug-drug interactions : {stats['drug_interactions_count']}")
     print(f"Food-drug interactions : {stats['food_interactions_count']}")
+    print(f"OpenFDA cached labels  : {stats['openfda_labels_count']}")
     print(
         f"Database size          : {stats['db_size_mb']:.2f} MB "
         f"({stats['db_size_bytes']} bytes)"

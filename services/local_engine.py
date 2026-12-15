@@ -14,6 +14,32 @@ from models.analysis_models import AnalysisResult, InteractionItem, SeverityLeve
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "medclash_local.db"
 LOCAL_SOURCE_LABEL = "Base locale DDInter 2.0 (Offline)"
 
+DEFAULT_SUMMARIES_BY_SEVERITY: dict[SeverityLevel, str] = {
+    "RED": (
+        "L'association entre {drug_a} et {drug_b} entraîne une interaction "
+        "pharmacologique majeure documentée (addition d'effets toxiques ou "
+        "modification importante des concentrations sanguines). Elle présente "
+        "un risque clinique élevé et nécessite un avis médical ou pharmaceutique urgent."
+    ),
+    "YELLOW": (
+        "L'association entre {drug_a} et {drug_b} peut modifier l'efficacité "
+        "ou la tolérance de l'un des traitements par interférence métabolique "
+        "ou cumul d'effets. Une surveillance clinique ou un espacement de prise "
+        "peut être nécessaire."
+    ),
+    "GREEN": (
+        "L'association entre {drug_a} et {drug_b} présente une interaction "
+        "mineure avec un impact clinique généralement limité. Parlez-en à votre "
+        "pharmacien si vous ressentez un effet inhabituel."
+    ),
+}
+
+DEFAULT_MECHANISMS_BY_SEVERITY: dict[SeverityLevel, str] = {
+    "RED": "Interaction pharmacodynamique ou pharmacocinétique majeure documentée (DDInter 2.0)",
+    "YELLOW": "Interaction pharmacodynamique ou pharmacocinétique modérée documentée (DDInter 2.0)",
+    "GREEN": "Interaction mineure de faible impact clinique documentée (DDInter 2.0)",
+}
+
 SEVERITY_SORT_ORDER: dict[SeverityLevel, int] = {
     "RED": 0,
     "YELLOW": 1,
@@ -52,6 +78,27 @@ FOOD_PHARMACIST_QUESTIONS: dict[SeverityLevel, str] = {
 
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
+OPENFDA_SEARCH_TERMS: dict[str, tuple[str, ...]] = {
+    "acetylsalicylic acid": ("aspirin", "acetylsalicylic", "salicylate", "antiplatelet", "nsaid"),
+    "ibuprofen": ("ibuprofen", "nsaid", "nonsteroidal"),
+    "naproxen": ("naproxen", "nsaid", "nonsteroidal"),
+    "diclofenac": ("diclofenac", "nsaid", "nonsteroidal"),
+    "warfarin": ("warfarin", "anticoagulant", "vitamin k"),
+    "acetaminophen": ("acetaminophen", "paracetamol"),
+    "omeprazole": ("omeprazole", "proton pump", "cyp2c19"),
+    "clopidogrel": ("clopidogrel", "antiplatelet", "cyp2c19"),
+    "amiodarone": ("amiodarone", "antiarrhythmic", "cyp3a4", "qt"),
+    "simvastatin": ("simvastatin", "statin", "hmg-coa"),
+    "atorvastatin": ("atorvastatin", "statin", "hmg-coa"),
+    "clarithromycin": ("clarithromycin", "macrolide", "cyp3a4"),
+    "ciprofloxacin": ("ciprofloxacin", "fluoroquinolone", "quinolone"),
+    "fluoxetine": ("fluoxetine", "ssri", "serotonin"),
+    "tramadol": ("tramadol", "opioid", "serotonin"),
+    "spironolactone": ("spironolactone", "potassium"),
+    "ramipril": ("ramipril", "ace inhibitor"),
+    "losartan": ("losartan", "angiotensin"),
+}
+
 
 def _resolve_db_path(db_path: str | Path | None = None) -> Path:
     """Resolve database path relative to project root when needed."""
@@ -87,6 +134,21 @@ def _limit_to_two_sentences(text: str) -> str:
     return limited
 
 
+def _has_column(conn: sqlite3.Connection, table_name: str, column_name: str) -> bool:
+    """Return True if ``table_name`` contains ``column_name``."""
+    cols = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return any(str(col[1]).lower() == column_name.lower() for col in cols)
+
+
+def _has_table(conn: sqlite3.Connection, table_name: str) -> bool:
+    """Return True if ``table_name`` exists in the SQLite database."""
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
 def _normalize_drug_name(conn: sqlite3.Connection, raw_name: str) -> tuple[str | None, str]:
     """Resolve a raw drug input to its active molecule name if known in SQLite.
 
@@ -105,7 +167,6 @@ def _normalize_drug_name(conn: sqlite3.Connection, raw_name: str) -> tuple[str |
     if row is not None:
         return str(row[0]).strip().lower(), cleaned
 
-    # Fallback: check if the term appears directly in interaction tables.
     in_ddi = conn.execute(
         """
         SELECT 1 FROM drug_interactions
@@ -131,25 +192,41 @@ def _lookup_drug_pair(
     conn: sqlite3.Connection,
     drug_a: str,
     drug_b: str,
-) -> tuple[SeverityLevel, str] | None:
+    *,
+    include_mechanism: bool,
+) -> tuple[SeverityLevel, str, str] | None:
     """Query ``drug_interactions`` in both A+B and B+A directions."""
-    row = conn.execute(
-        """
-        SELECT severity, description
-        FROM drug_interactions
-        WHERE (drug_a = ? AND drug_b = ?)
-           OR (drug_a = ? AND drug_b = ?)
-        LIMIT 1
-        """,
-        (drug_a, drug_b, drug_b, drug_a),
-    ).fetchone()
+    if include_mechanism:
+        row = conn.execute(
+            """
+            SELECT severity, description, mechanism
+            FROM drug_interactions
+            WHERE (drug_a = ? AND drug_b = ?)
+               OR (drug_a = ? AND drug_b = ?)
+            LIMIT 1
+            """,
+            (drug_a, drug_b, drug_b, drug_a),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT severity, description
+            FROM drug_interactions
+            WHERE (drug_a = ? AND drug_b = ?)
+               OR (drug_a = ? AND drug_b = ?)
+            LIMIT 1
+            """,
+            (drug_a, drug_b, drug_b, drug_a),
+        ).fetchone()
+
     if row is None:
         return None
     severity = str(row[0]).strip().upper()
     description = str(row[1]).strip()
+    mechanism = str(row[2]).strip() if include_mechanism and len(row) > 2 else ""
     if severity not in SEVERITY_SORT_ORDER:
         return None
-    return severity, description  # type: ignore[return-value]
+    return severity, description, mechanism  # type: ignore[return-value]
 
 
 def _lookup_food_interaction(
@@ -174,6 +251,67 @@ def _lookup_food_interaction(
     if severity not in SEVERITY_SORT_ORDER:
         return None
     return severity, advice  # type: ignore[return-value]
+
+
+def _load_openfda_cache_rows(
+    conn: sqlite3.Connection,
+    drugs: list[str],
+) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+    """Load RxNorm RxCUIs and OpenFDA interaction texts for ``drugs``."""
+    if not drugs or not _has_table(conn, "openfda_labels"):
+        return {}, {}
+
+    placeholders = ",".join("?" for _ in drugs)
+    rows = conn.execute(
+        f"""
+        SELECT drug_name, rxnorm_rxcui, drug_interactions_text, boxed_warning
+        FROM openfda_labels
+        WHERE drug_name IN ({placeholders})
+        """,
+        drugs,
+    ).fetchall()
+
+    rxnorm_ids: dict[str, str] = {}
+    labels: dict[str, tuple[str, str]] = {}
+    for drug_name, rxcui, interactions_text, boxed_warning in rows:
+        key = str(drug_name).strip().lower()
+        if rxcui:
+            rxnorm_ids[key] = str(rxcui).strip()
+        labels[key] = (str(interactions_text or "").strip(), str(boxed_warning or "").strip())
+    return rxnorm_ids, labels
+
+
+def _extract_openfda_pair_excerpt(
+    labels: dict[str, tuple[str, str]],
+    drug_a: str,
+    drug_b: str,
+) -> str:
+    """Extract the most relevant OpenFDA label sentence for the interacting pair."""
+    if not labels:
+        return ""
+
+    for primary, partner in ((drug_a, drug_b), (drug_b, drug_a)):
+        text, boxed = labels.get(primary, ("", ""))
+        if not text and not boxed:
+            continue
+        partner_terms = OPENFDA_SEARCH_TERMS.get(partner, (partner,))
+        sentences = SENTENCE_SPLIT_RE.split(text) if text else []
+        for sentence in sentences:
+            lowered = sentence.lower()
+            if any(term in lowered for term in partner_terms):
+                cleaned = " ".join(sentence.strip().split())
+                return cleaned[:280].rstrip() + ("..." if len(cleaned) > 280 else "")
+
+    # Fallback: first concise clinical sentence from either drug's OpenFDA label.
+    for drug in (drug_a, drug_b):
+        text, boxed = labels.get(drug, ("", ""))
+        candidate = text or boxed
+        if candidate:
+            first = SENTENCE_SPLIT_RE.split(candidate)[0].strip()
+            cleaned = " ".join(first.split())
+            if cleaned:
+                return cleaned[:260].rstrip() + ("..." if len(cleaned) > 260 else "")
+    return ""
 
 
 def resolve_medication(
@@ -227,8 +365,11 @@ def analyze(
             cleaned_foods.append(food_clean)
 
     interactions: list[InteractionItem] = []
+    rxnorm_ids: dict[str, str] = {}
 
     with closing(sqlite3.connect(resolved_db)) as conn:
+        has_mechanism_col = _has_column(conn, "drug_interactions", "mechanism")
+
         for raw_drug in raw_drugs:
             raw_str = " ".join(str(raw_drug).strip().split())
             if not raw_str:
@@ -243,13 +384,31 @@ def analyze(
                 seen_drugs.add(generic)
                 normalized_drugs.append(generic)
 
+        rxnorm_ids, openfda_labels = _load_openfda_cache_rows(conn, normalized_drugs)
+
         # Check all unique pairs of normalized drugs.
         for drug_a, drug_b in combinations(normalized_drugs, 2):
-            found = _lookup_drug_pair(conn, drug_a, drug_b)
+            found = _lookup_drug_pair(
+                conn,
+                drug_a,
+                drug_b,
+                include_mechanism=has_mechanism_col,
+            )
             if found is None:
                 continue
-            severity, description = found
+            severity, description, mechanism = found
+            if not description:
+                description = DEFAULT_SUMMARIES_BY_SEVERITY.get(
+                    severity, DEFAULT_SUMMARIES_BY_SEVERITY["YELLOW"]
+                ).format(drug_a=drug_a, drug_b=drug_b)
+            if not mechanism:
+                mechanism = DEFAULT_MECHANISMS_BY_SEVERITY.get(severity, "")
             pair_label = f"{_format_display_name(drug_a)} + {_format_display_name(drug_b)}"
+            openfda_excerpt = _extract_openfda_pair_excerpt(
+                openfda_labels,
+                drug_a,
+                drug_b,
+            )
             interactions.append(
                 InteractionItem(
                     pair=pair_label,
@@ -259,6 +418,8 @@ def analyze(
                         pair=pair_label
                     ),
                     source=LOCAL_SOURCE_LABEL,
+                    mechanism=mechanism,
+                    openfda_excerpt=openfda_excerpt,
                 )
             )
 
@@ -279,6 +440,8 @@ def analyze(
                             pair=pair_label
                         ),
                         source=LOCAL_SOURCE_LABEL,
+                        mechanism="Interaction médicament-aliment documentée (absorption / métabolisme)",
+                        openfda_excerpt="",
                     )
                 )
 
@@ -289,6 +452,7 @@ def analyze(
         normalized_drugs=normalized_drugs,
         interactions=interactions,
         unknown_drugs=unknown_drugs,
+        rxnorm_ids=rxnorm_ids,
     )
     return result.to_dict()
 

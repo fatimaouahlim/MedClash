@@ -49,7 +49,10 @@ def test_critical_red_interaction_warfarin_aspirin() -> None:
     assert first["severity"] == "RED"
     assert first["source"] == "Base locale DDInter 2.0 (Offline)"
     assert first["pharmacist_question"]
-    assert first["summary"]
+    assert "coagulation" in first["summary"].lower() or "hémorragie" in first["summary"].lower()
+    assert first["mechanism"]
+    assert first["openfda_excerpt"]
+    assert "warfarin" in result["rxnorm_ids"]
 
 
 def test_bidirectional_pair_lookup_and_severity_sorting() -> None:

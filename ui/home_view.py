@@ -761,45 +761,84 @@ class HomeView(ft.View):
                     bgcolor=fg,
                     border_radius=20,
                 )
+                card_body: list[ft.Control] = [
+                    ft.Row(
+                        controls=[
+                            ft.Text(
+                                str(item.get("pair", "")),
+                                size=15,
+                                weight=ft.FontWeight.BOLD,
+                                color=TEXT_PRIMARY,
+                                expand=True,
+                            ),
+                            badge,
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    ft.Text(
+                        str(item.get("summary", "")),
+                        size=13,
+                        color=TEXT_PRIMARY,
+                    ),
+                ]
+
+                mechanism_text = str(item.get("mechanism", "")).strip()
+                if mechanism_text:
+                    card_body.append(
+                        ft.Container(
+                            content=ft.Text(
+                                f"Pourquoi cette interaction : {mechanism_text}",
+                                size=12,
+                                weight=ft.FontWeight.W_500,
+                                color=MEDICAL_BLUE_DARK,
+                            ),
+                            padding=ft.Padding.all(8),
+                            bgcolor=MEDICAL_BLUE_SOFT,
+                            border_radius=8,
+                        )
+                    )
+
+                openfda_text = str(item.get("openfda_excerpt", "")).strip()
+                if openfda_text:
+                    card_body.append(
+                        ft.Container(
+                            content=ft.Text(
+                                f"Notice OpenFDA : {openfda_text}",
+                                size=11,
+                                color=TEXT_SECONDARY,
+                            ),
+                            padding=ft.Padding.all(8),
+                            bgcolor="#FFFFFF",
+                            border=ft.Border.all(1, BORDER_COLOR),
+                            border_radius=8,
+                        )
+                    )
+
+                card_body.extend(
+                    [
+                        ft.Container(
+                            content=ft.Text(
+                                f"Question pharmacien : {item.get('pharmacist_question', '')}",
+                                size=12,
+                                italic=True,
+                                color=TEXT_SECONDARY,
+                            ),
+                            padding=ft.Padding.all(10),
+                            bgcolor="#FFFFFF",
+                            border_radius=10,
+                        ),
+                        ft.Text(
+                            f"Source : {item.get('source', '')}",
+                            size=11,
+                            color=TEXT_SECONDARY,
+                        ),
+                    ]
+                )
+
                 self._preview_column.controls.append(
                     ft.Container(
                         content=ft.Column(
-                            controls=[
-                                ft.Row(
-                                    controls=[
-                                        ft.Text(
-                                            str(item.get("pair", "")),
-                                            size=15,
-                                            weight=ft.FontWeight.BOLD,
-                                            color=TEXT_PRIMARY,
-                                            expand=True,
-                                        ),
-                                        badge,
-                                    ],
-                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                                ),
-                                ft.Text(
-                                    str(item.get("summary", "")),
-                                    size=13,
-                                    color=TEXT_PRIMARY,
-                                ),
-                                ft.Container(
-                                    content=ft.Text(
-                                        f"Question pharmacien : {item.get('pharmacist_question', '')}",
-                                        size=12,
-                                        italic=True,
-                                        color=TEXT_SECONDARY,
-                                    ),
-                                    padding=ft.Padding.all(10),
-                                    bgcolor="#FFFFFF",
-                                    border_radius=10,
-                                ),
-                                ft.Text(
-                                    f"Source : {item.get('source', '')}",
-                                    size=11,
-                                    color=TEXT_SECONDARY,
-                                ),
-                            ],
+                            controls=card_body,
                             spacing=8,
                         ),
                         padding=14,
