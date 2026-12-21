@@ -50,3 +50,6 @@ tzdata==2026.6
 urllib3==2.8.0
 websockets==17.4
 wheel==0.48.0
+pyobjc-framework-Vision; sys_platform == 'darwin'
+pyobjc-framework-Quartz; sys_platform == 'darwin'
+easyocr>=1.7.1; sys_platform != 'darwin'
