@@ -2,6 +2,8 @@
 
 from typing import Any
 
+from unittest.mock import MagicMock
+
 import flet as ft
 
 from models.analysis_models import InteractionItem
@@ -144,3 +146,17 @@ def test_hybrid_results_view_renders_local_cloud_and_error_switch() -> None:
         on_switch_to_local=lambda: switched.append(True),
     )
     assert isinstance(err_view, ft.Column)
+
+
+def test_build_mobile_app_initializes_offline_without_network() -> None:
+    """build_mobile_app initializes HybridEngine and UI controls cleanly without an event loop."""
+    from ui.mobile_view import build_mobile_app
+
+    mock_page = MagicMock(spec=ft.Page)
+    mock_page.services = []
+    build_mobile_app(mock_page)
+
+    assert mock_page.title == "MedClash"
+    assert mock_page.navigation_bar is not None
+    mock_page.add.assert_called_once()
+    mock_page.update.assert_called_once()

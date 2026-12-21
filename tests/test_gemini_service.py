@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -68,9 +69,12 @@ def test_configuration_uses_environment_key_and_configured_model() -> None:
 
 
 def test_default_model_uses_environment_or_supported_fallback(
+    tmp_path: Path,
 ) -> None:
     """The configured model is read from GEMINI_MODEL with a safe fallback."""
+    repo_root = str(Path(__file__).resolve().parent.parent)
     environment = os.environ.copy()
+    environment["PYTHONPATH"] = repo_root
     environment["GEMINI_MODEL"] = "gemini-test-model"
     configured = subprocess.run(
         [
@@ -79,6 +83,7 @@ def test_default_model_uses_environment_or_supported_fallback(
             "from services.gemini_service import GeminiService; "
             "print(GeminiService.DEFAULT_MODEL)",
         ],
+        cwd=tmp_path,
         env=environment,
         check=True,
         capture_output=True,
@@ -94,6 +99,7 @@ def test_default_model_uses_environment_or_supported_fallback(
             "from services.gemini_service import GeminiService; "
             "print(GeminiService.DEFAULT_MODEL)",
         ],
+        cwd=tmp_path,
         env=environment,
         check=True,
         capture_output=True,
