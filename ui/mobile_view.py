@@ -164,7 +164,7 @@ def build_mobile_app(page: ft.Page) -> None:
     gemini_service = GeminiService()
     cloud_ocr_service = CloudOCRService()
     resolver = IngredientResolver(cache_db_path="data/medclash_cache.db")
-    store = InteractionStore("data/medclash_local.db")
+    store: InteractionStore | None = None
     explainer = Explainer(gemini_service)
     openfda = OpenFDAService()
     engine = CloudEngine(resolver, store, explainer, openfda=openfda)

@@ -244,11 +244,18 @@ def format_results_as_text(result: dict) -> str:
         )
 
     status = _string(result.get("status"))
+    error_kind = _string(result.get("error_kind"))
     if status == "error":
+        error_messages = {
+            "no_drugs": "Aucun médicament valide n'a été fourni pour l'analyse.",
+            "offline": "Appareil hors-ligne et aucune donnée en cache pour cette recherche.",
+            "quota": "Quota API temporairement dépassé. Réessayez dans quelques instants.",
+            "internal": "Une erreur technique est survenue lors de l'analyse.",
+        }
         lines.extend(
             [
                 "[À VÉRIFIER] Erreur de l'analyse",
-                "Explication : Une erreur réseau ou API a empêché l'analyse.",
+                f"Explication : {error_messages.get(error_kind, 'Une erreur réseau ou API a empêché l\'analyse.')}",
                 "",
             ]
         )

@@ -213,6 +213,7 @@ class OpenFDAService:
         "boxed_warning",
         "contraindications",
         "precautions",
+        "clinical_pharmacology",
     )
     INFORMATION_FIELDS = WARNING_FIELDS + INTERACTION_FIELDS
     INTERACTION_SIGNALS = (
@@ -661,36 +662,86 @@ class OpenFDAService:
             "drug_interactions_present": False,
             "parsing_error": None,
         }
-        params: dict[str, Any] = {
-            "search": search_expression,
-            "limit": self.max_results,
-        }
         api_key = os.getenv("OPENFDA_API_KEY", "").strip()
-        if api_key:
-            params["api_key"] = api_key
-        try:
-            response = requests.get(
-                self.BASE_URL,
-                params=params,
-                timeout=self.timeout,
-            )
-        except requests.RequestException as exc:
-            diagnostic["parsing_error"] = type(exc).__name__
-            raise _OpenFDAFailure(
-                "network_error",
-                "Could not connect to the OpenFDA API.",
-                diagnostic,
-            ) from exc
-        diagnostic["http_status"] = response.status_code
+        page_size = min(self.max_results, 100)
+        records: list[dict[str, Any]] = []
+        total: int | None = None
+        skip = 0
+        response: requests.Response | None = None
 
-        if response.status_code == 429:
-            message = "OpenFDA rate limit exceeded; retry later."
-            retry_after = response.headers.get("Retry-After")
-            if isinstance(retry_after, str) and retry_after:
-                message = f"{message} Retry-After: {retry_after}."
-            raise _OpenFDAFailure("rate_limited", message, diagnostic)
+        while len(records) < self.max_results:
+            params: dict[str, Any] = {
+                "search": search_expression,
+                "limit": min(page_size, self.max_results - len(records)),
+            }
+            if skip > 0:
+                params["skip"] = skip
+            if api_key:
+                params["api_key"] = api_key
+            try:
+                response = requests.get(
+                    self.BASE_URL,
+                    params=params,
+                    timeout=self.timeout,
+                )
+            except requests.RequestException as exc:
+                diagnostic["parsing_error"] = type(exc).__name__
+                raise _OpenFDAFailure(
+                    "network_error",
+                    "Could not connect to the OpenFDA API.",
+                    diagnostic,
+                ) from exc
+            diagnostic["http_status"] = response.status_code
 
-        if response.status_code == 404:
+            if response.status_code == 429:
+                message = "OpenFDA rate limit exceeded; retry later."
+                retry_after = response.headers.get("Retry-After")
+                if isinstance(retry_after, str) and retry_after:
+                    message = f"{message} Retry-After: {retry_after}."
+                raise _OpenFDAFailure("rate_limited", message, diagnostic)
+
+            if response.status_code == 404:
+                try:
+                    payload = self._decode_json(response)
+                except _OpenFDAFailure as exc:
+                    diagnostic["parsing_error"] = exc.code
+                    raise _OpenFDAFailure(
+                        exc.code,
+                        str(exc),
+                        diagnostic,
+                    ) from exc
+                error = payload.get("error") if isinstance(payload, dict) else None
+                if isinstance(error, dict) and error.get("code") == "NOT_FOUND":
+                    if not records:
+                        not_found_result = {
+                            "results": [],
+                            "total": 0,
+                            "diagnostic": diagnostic,
+                        }
+                        self._cache[cache_key] = (time.monotonic(), not_found_result)
+                        return not_found_result
+                    break
+                raise _OpenFDAFailure(
+                    "http_error",
+                    "OpenFDA returned HTTP 404 for the label search.",
+                    diagnostic,
+                )
+
+            if response.status_code >= 400:
+                try:
+                    response.raise_for_status()
+                except requests.HTTPError as exc:
+                    raise _OpenFDAFailure(
+                        "http_error",
+                        f"OpenFDA returned HTTP {response.status_code}.",
+                        diagnostic,
+                    ) from exc
+                raise _OpenFDAFailure(
+                    "http_error",
+                    f"OpenFDA returned HTTP {response.status_code}.",
+                    diagnostic,
+                )
+
             try:
                 payload = self._decode_json(response)
             except _OpenFDAFailure as exc:
@@ -700,71 +751,37 @@ class OpenFDAService:
                     str(exc),
                     diagnostic,
                 ) from exc
-            error = payload.get("error") if isinstance(payload, dict) else None
-            if isinstance(error, dict) and error.get("code") == "NOT_FOUND":
-                not_found_result = {
-                    "results": [],
-                    "total": 0,
-                    "diagnostic": diagnostic,
-                }
-                self._cache[cache_key] = (time.monotonic(), not_found_result)
-                return not_found_result
-            raise _OpenFDAFailure(
-                "http_error",
-                "OpenFDA returned HTTP 404 for the label search.",
-                diagnostic,
-            )
-
-        if response.status_code >= 400:
-            try:
-                response.raise_for_status()
-            except requests.HTTPError as exc:
+            if not isinstance(payload, dict):
                 raise _OpenFDAFailure(
-                    "http_error",
-                    f"OpenFDA returned HTTP {response.status_code}.",
+                    "invalid_response",
+                    "OpenFDA returned an unexpected JSON response.",
                     diagnostic,
-                ) from exc
-            raise _OpenFDAFailure(
-                "http_error",
-                f"OpenFDA returned HTTP {response.status_code}.",
-                diagnostic,
-            )
+                )
+            page_records = payload.get("results")
+            if not isinstance(page_records, list) or any(
+                not isinstance(record, dict) for record in page_records
+            ):
+                raise _OpenFDAFailure(
+                    "invalid_response",
+                    "OpenFDA returned invalid label results.",
+                    diagnostic,
+                )
 
-        try:
-            payload = self._decode_json(response)
-        except _OpenFDAFailure as exc:
-            diagnostic["parsing_error"] = exc.code
-            raise _OpenFDAFailure(
-                exc.code,
-                str(exc),
-                diagnostic,
-            ) from exc
-        if not isinstance(payload, dict):
-            raise _OpenFDAFailure(
-                "invalid_response",
-                "OpenFDA returned an unexpected JSON response.",
-                diagnostic,
-            )
-        records = payload.get("results")
-        if not isinstance(records, list) or any(
-            not isinstance(record, dict) for record in records
-        ):
-            raise _OpenFDAFailure(
-                "invalid_response",
-                "OpenFDA returned invalid label results.",
-                diagnostic,
-            )
+            meta = payload.get("meta")
+            if isinstance(meta, dict):
+                result_meta = meta.get("results")
+                if isinstance(result_meta, dict):
+                    reported_total = result_meta.get("total")
+                    if isinstance(reported_total, int) and not isinstance(
+                        reported_total, bool
+                    ):
+                        total = reported_total
 
-        total: int | None = None
-        meta = payload.get("meta")
-        if isinstance(meta, dict):
-            result_meta = meta.get("results")
-            if isinstance(result_meta, dict):
-                reported_total = result_meta.get("total")
-                if isinstance(reported_total, int) and not isinstance(
-                    reported_total, bool
-                ):
-                    total = reported_total
+            records.extend(page_records)
+            if not page_records or total is None or len(records) >= total:
+                break
+            skip += len(page_records)
+
         if total is None:
             total = len(records)
         diagnostic["result_count"] = len(records)

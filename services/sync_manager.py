@@ -1,11 +1,29 @@
 """Coordinate Cloud, local, and cached medication analysis."""
 
 import json
+import logging
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+def _get_sync_logger() -> logging.Logger:
+    log = logging.getLogger("medclash.sync")
+    if not any(isinstance(h, logging.FileHandler) for h in log.handlers):
+        try:
+            Path("logs").mkdir(parents=True, exist_ok=True)
+            handler = logging.FileHandler("logs/medclash.log", encoding="utf-8")
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+            log.addHandler(handler)
+            log.setLevel(logging.INFO)
+        except OSError:
+            pass
+    return log
+
+
+logger = _get_sync_logger()
 
 
 class SyncManager:
@@ -45,7 +63,13 @@ class SyncManager:
             confirmed_identities,
         )
 
-        if self.network_checker.is_online():
+        if not [m for m in (medications or []) if isinstance(m, str) and m.strip()]:
+            return self._offline_error(medications=[], error_kind="no_drugs")
+
+        is_online = self.network_checker.is_online()
+        last_error_kind = "offline" if not is_online else "internal"
+
+        if is_online:
             cloud_result = self._analyze_cloud(
                 medications,
                 normalized_foods,
@@ -54,6 +78,7 @@ class SyncManager:
             if cloud_result is not None:
                 self._write_cache(cache_key, cloud_result)
                 return self._with_mode(cloud_result, "cloud")
+            last_error_kind = getattr(self, "_last_cloud_error_kind", "internal")
 
         if self.local_engine is not None:
             local_result = self._analyze_local(medications, normalized_foods)
@@ -64,7 +89,8 @@ class SyncManager:
         if cached_result is not None:
             return self._with_mode(cached_result, "cache")
 
-        return self._offline_error()
+        fallback_meds = self._build_fallback_medications(medications, confirmed_identities)
+        return self._offline_error(medications=fallback_meds, error_kind=last_error_kind)
 
     def _analyze_cloud(
         self,
@@ -100,9 +126,15 @@ class SyncManager:
                     user_confirmed=True,
                     confirmed_identities=confirmed_identities,
                 )
-        except Exception:
+        except Exception as exc:
+            logger.exception("Cloud engine analysis failed")
+            msg = str(exc).casefold()
+            self._last_cloud_error_kind = "quota" if ("429" in msg or "quota" in msg or "rate" in msg) else "internal"
             return None
-        return result if self._usable_result(result) else None
+        if not self._usable_result(result):
+            self._last_cloud_error_kind = str(result.get("error_kind") or "internal") if isinstance(result, dict) else "internal"
+            return None
+        return result
 
     def _analyze_local(
         self,
@@ -125,6 +157,7 @@ class SyncManager:
             else:
                 return None
         except Exception:
+            logger.exception("Local engine analysis failed")
             return None
         return result if self._usable_result(result) else None
 
@@ -250,13 +283,55 @@ class SyncManager:
         return output
 
     @staticmethod
-    def _offline_error() -> dict[str, Any]:
+    def _build_fallback_medications(
+        medications: list[str],
+        confirmed_identities: list[dict[str, Any]] | None,
+    ) -> list[dict[str, Any]]:
+        confirmed_by_name = {
+            str(item.get("original_name", "")).casefold(): item
+            for item in (confirmed_identities or [])
+            if isinstance(item, dict) and item.get("original_name")
+        }
+        entries: list[dict[str, Any]] = []
+        for med in medications:
+            if not isinstance(med, str) or not med.strip():
+                continue
+            item = confirmed_by_name.get(med.strip().casefold())
+            if item is not None:
+                entries.append(
+                    {
+                        "original_name": med.strip(),
+                        "display_name": str(item.get("display_name_fr") or item.get("name") or med.strip()),
+                        "normalized_name": str(item.get("rxnorm_name") or item.get("name") or med.strip()),
+                        "rxcui": item.get("rxcui"),
+                        "active_ingredients": list(item.get("ingredients") or []),
+                    }
+                )
+            else:
+                entries.append(
+                    {
+                        "original_name": med.strip(),
+                        "display_name": med.strip(),
+                        "normalized_name": med.strip(),
+                        "rxcui": None,
+                        "active_ingredients": [],
+                    }
+                )
+        return entries
+
+    @staticmethod
+    def _offline_error(
+        *,
+        medications: list[dict[str, Any]] | None = None,
+        error_kind: str = "offline",
+    ) -> dict[str, Any]:
         """Return a clear result when no analysis source is available."""
         return {
             "status": "error",
+            "error_kind": error_kind,
             "mode": "cache",
             "source": [],
-            "medications": [],
+            "medications": list(medications or []),
             "warnings": [],
             "interaction_analysis": {
                 "status": "insufficient_data",

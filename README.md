@@ -142,6 +142,36 @@ Les sources Cloud ne couvrent pas toutes les interactions possibles. Une
 conclusion `Données insuffisantes` doit être interprétée comme une limite de
 l'analyse, pas comme une absence de risque.
 
+## Cloud
+
+### Pourquoi l'API d'interactions RxNav n'est pas utilisée
+
+L'endpoint d'interactions RxNav (`/REST/interaction/...`) a été supprimé le
+2 janvier 2024. Dans MedClash, RxNorm est utilisé **uniquement** pour la
+normalisation des noms de médicaments (`approximateTerm`, `rxcui/{id}/related?tty=IN`,
+`spellingsuggestions`). Les interactions proviennent d'abord de la base locale
+SQLite (DDInter), complétée si besoin par OpenFDA (`drug_interactions`) et
+l'extraction structurée via Gemini.
+
+### Configurer la clé API
+
+Copiez `.env.example` vers `.env` et renseignez votre clé Gemini :
+
+```dotenv
+GEMINI_API_KEY=votre_cle_api_gemini
+OPENFDA_API_KEY=
+```
+
+Ne commitez jamais `.env` ni vos clés API.
+
+### Changer de modèle Gemini
+
+Aucun nom de modèle n'est codé en dur : définissez `GEMINI_MODEL` (par défaut
+`gemini-3.5-flash-lite`) et `GEMINI_FALLBACK_MODELS` (liste séparée par des
+virgules) dans `.env`. Au premier appel, le client interroge `client.models.list()`
+et sélectionne automatiquement le premier modèle disponible dans votre liste de
+préférence. En cas d'erreur 404, il bascule sur le modèle suivant.
+
 ## Avertissement médical
 
 MedClash est un outil éducatif d'aide à la compréhension. Il ne remplace pas
