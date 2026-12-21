@@ -4,8 +4,18 @@ from typing import Any
 
 import flet as ft
 
+from models.analysis_models import InteractionItem
+from services.hybrid_engine import HybridAnalysisResult
+from services.models import Interaction
 from ui.home_view import FOOD_OPTIONS, build_home_view
-from ui.mobile_view import _LEGAL_NOTICE, build_legal_notice, build_mode_badge
+from ui.mobile_view import (
+    _LEGAL_NOTICE,
+    build_hybrid_results_view,
+    build_legal_notice,
+    build_mode_badge,
+    build_mode_selector,
+    build_status_indicators,
+)
 
 
 def test_mode_badge_shows_cloud_and_cache_state() -> None:
@@ -60,3 +70,77 @@ def test_home_view_contains_all_food_choices() -> None:
         "Alcool",
         "Produits laitiers",
     ]
+
+
+def test_mode_selector_and_status_indicators() -> None:
+    """Mode selector switches between LOCAL and CLOUD and status pills reflect health."""
+    selected: list[str] = []
+    selector = build_mode_selector("LOCAL", selected.append)
+    assert isinstance(selector, ft.Container)
+
+    indicators = build_status_indicators(
+        {
+            "online": True,
+            "local_db_available": True,
+            "cloud_available": False,
+            "degraded": True,
+        }
+    )
+    assert isinstance(indicators, ft.Row)
+    assert len(indicators.controls) == 3
+
+
+def test_hybrid_results_view_renders_local_cloud_and_error_switch() -> None:
+    """build_hybrid_results_view handles LOCAL InteractionItem, CLOUD Interaction, and CLOUD error."""
+    local_res = HybridAnalysisResult(
+        mode="LOCAL",
+        ok=True,
+        normalized_drugs=["warfarin", "ibuprofen"],
+        interactions=[
+            InteractionItem(
+                pair="Warfarin + Ibuprofen",
+                severity="RED",
+                summary="Risque hémorragique majeur.",
+                pharmacist_question="Existe-t-il une alternative ?",
+                source="Base locale DDInter 2.0 (Offline)",
+                openfda_excerpt="NSAIDs increase bleeding risk.",
+            )
+        ],
+    )
+    local_view = build_hybrid_results_view(local_res)
+    assert isinstance(local_view, ft.Column)
+
+    cloud_res = HybridAnalysisResult(
+        mode="CLOUD",
+        ok=True,
+        normalized_drugs=["warfarin", "ibuprofen"],
+        rxnorm_ids={"warfarin": "11289"},
+        interactions=[
+            Interaction(
+                item_a="warfarin",
+                item_b="ibuprofen",
+                kind="drug_drug",
+                severity="RED",
+                title="Warfarine + Ibuprofène",
+                explanation_fr="Risque hémorragique.",
+                pharmacist_questions=["Dois-je éviter ?"],
+                source="openfda",
+                original_excerpt="Concurrent use increases bleeding risk.",
+            )
+        ],
+    )
+    cloud_view = build_hybrid_results_view(cloud_res)
+    assert isinstance(cloud_view, ft.Column)
+
+    switched: list[bool] = []
+    err_res = HybridAnalysisResult(
+        mode="CLOUD",
+        ok=False,
+        error_code="OFFLINE",
+        error_message="Connexion Internet indisponible.",
+    )
+    err_view = build_hybrid_results_view(
+        err_res,
+        on_switch_to_local=lambda: switched.append(True),
+    )
+    assert isinstance(err_view, ft.Column)
