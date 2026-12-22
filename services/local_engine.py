@@ -10,6 +10,7 @@ import sqlite3
 from typing import Any
 
 from models.analysis_models import AnalysisResult, InteractionItem, SeverityLevel
+from services.local_database_manager import LocalDatabaseManager
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "medclash_local.db"
 LOCAL_SOURCE_LABEL = "Base locale DDInter 2.0 (Offline)"
@@ -534,8 +535,23 @@ def search_medications_autocomplete(
 class LocalInteractionEngine:
     """Object-oriented facade around the offline SQLite interaction engine."""
 
-    def __init__(self, db_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str | Path | None = None,
+        *,
+        db_manager: LocalDatabaseManager | None = None,
+    ) -> None:
         self.db_path = db_path
+        self.db_manager = db_manager or (
+            LocalDatabaseManager() if db_path is None else None
+        )
+
+    def _effective_db_path(self) -> str | Path | None:
+        if self.db_path is not None:
+            return self.db_path
+        if self.db_manager is not None:
+            return self.db_manager.ensure_initialized()
+        return None
 
     def analyze(
         self,
@@ -552,16 +568,16 @@ class LocalInteractionEngine:
                 "foods": list(foods or []),
                 "source_type": source_type,
             }
-        return analyze(payload, db_path=self.db_path)
+        return analyze(payload, db_path=self._effective_db_path())
 
     def search_medications(self, query: str, limit: int = 8) -> list[tuple[str, str]]:
         """Search matching medications and their normalized active molecules."""
         return search_medications_with_molecules(
             query,
             limit=limit,
-            db_path=self.db_path,
+            db_path=self._effective_db_path(),
         )
 
     def resolve_medication(self, raw_name: str) -> tuple[str, str | None]:
         """Resolve a medication name to ``(display_name, normalized_molecule)``."""
-        return resolve_medication(raw_name, db_path=self.db_path)
+        return resolve_medication(raw_name, db_path=self._effective_db_path())

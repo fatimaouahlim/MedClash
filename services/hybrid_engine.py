@@ -3,16 +3,34 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import json
 import logging
+import os
 from pathlib import Path
 import sqlite3
 from typing import Any, Literal
 
-from models.analysis_models import AnalysisMode, InteractionItem, VALID_ANALYSIS_MODES
+from models.analysis_models import (
+    AnalysisMode,
+    HybridInteraction,
+    HybridSeverity,
+    InteractionItem,
+    VALID_ANALYSIS_MODES,
+)
 from services.cloud_engine import CloudEngine
+from services.local_database_manager import (
+    DatabaseCorruptedError,
+    IncompatibleSchemaVersionError,
+    LocalDatabaseError,
+    LocalDatabaseManager,
+    MigrationFailedError,
+    MissingRequiredTablesError,
+)
 from services.local_engine import DEFAULT_DB_PATH, LocalInteractionEngine, _resolve_db_path
 from services.models import Drug, Interaction
 from services.network_checker import NetworkChecker
+from services.remote_cloud_client import RemoteCloudClient, RemoteCloudError
 
 logger = logging.getLogger(__name__)
 
@@ -39,30 +57,60 @@ NO_DATA_DISCLAIMER_CLOUD = (
 )
 
 
+_OVERALL_SEVERITY_PRIORITY: dict[str, int] = {
+    "RED": 0,
+    "YELLOW": 1,
+    "UNKNOWN": 2,
+    "GREEN": 3,
+}
+
+
+def to_hybrid_interaction(
+    item: HybridInteraction | Interaction | InteractionItem | dict[str, Any],
+    *,
+    default_engine: AnalysisMode = "LOCAL",
+) -> HybridInteraction:
+    """Convert any engine-specific interaction object into ``HybridInteraction``."""
+    if isinstance(item, HybridInteraction):
+        return item
+    if isinstance(item, InteractionItem):
+        return HybridInteraction.from_local_item(item)
+    if isinstance(item, Interaction):
+        return HybridInteraction.from_cloud_interaction(item)
+    if isinstance(item, dict):
+        if "drug_a" in item and "description" in item:
+            return HybridInteraction.from_dict(item)
+        if "pair" in item and "summary" in item:
+            return HybridInteraction.from_local_item(InteractionItem.from_dict(item))
+    raise TypeError(f"Unsupported interaction payload: {type(item)!r}")
+
+
+def compute_overall_severity(
+    interactions: list[HybridInteraction],
+    *,
+    success: bool,
+) -> HybridSeverity:
+    """Compute overall severity without ever treating missing data as safe."""
+    if not success or not interactions:
+        return "UNKNOWN"
+    severities = [item.severity for item in interactions]
+    return min(severities, key=lambda sev: _OVERALL_SEVERITY_PRIORITY.get(sev, 99))
+
+
 @dataclass(slots=True)
 class HybridAnalysisResult:
-    """Structured result returned by ``HybridEngine`` for both LOCAL and CLOUD modes.
+    """Structured common result returned by ``HybridEngine`` for LOCAL and CLOUD modes.
 
-    Attributes:
-        mode: Actual execution mode used (``"LOCAL"`` or ``"CLOUD"``).
-        ok: ``True`` when the analysis completed with usable output.
-        interactions: Detected interactions. Preserves ``Interaction`` objects in
-            Cloud mode and ``InteractionItem`` objects in Local mode.
-        drugs: Resolved ``Drug`` objects (populated in Cloud mode).
-        normalized_drugs: Active ingredient / molecule names recognized.
-        unknown_drugs: Input medication names that could not be recognized.
-        rxnorm_ids: Mapping of normalized drug name to RxNorm RxCUI when available.
-        error_code: Machine-readable error category when ``ok`` is ``False`` (or warning).
-        error_message: Human-readable explanation in French when an error occurs.
-        notice: Non-fatal clinical notice (for example when no data is found).
-        fallback_used: ``True`` only when an explicit fallback to Local was executed.
-        fallback_notice: Explicit message informing the user that Local mode was used.
-        raw_local_result: Original dictionary returned by ``LocalInteractionEngine``.
+    Preserves raw ``Interaction`` / ``InteractionItem`` objects in ``interactions`` for
+    backward compatibility while always exposing standardized ``HybridInteraction``
+    records in ``standardized_interactions`` and common contract attributes:
+    ``medications``, ``overall_severity``, ``engine_used``, ``success``, ``error``,
+    ``sources``, and ``analysis_timestamp``.
     """
 
-    mode: AnalysisMode
-    ok: bool
-    interactions: list[Interaction] | list[InteractionItem] = field(default_factory=list)
+    mode: AnalysisMode = "LOCAL"
+    ok: bool = True
+    interactions: list[Any] = field(default_factory=list)
     drugs: list[Drug] = field(default_factory=list)
     normalized_drugs: list[str] = field(default_factory=list)
     unknown_drugs: list[str] = field(default_factory=list)
@@ -73,6 +121,83 @@ class HybridAnalysisResult:
     fallback_used: bool = False
     fallback_notice: str | None = None
     raw_local_result: dict[str, Any] | None = None
+    standardized_interactions: list[HybridInteraction] = field(default_factory=list)
+    medications: list[str] = field(default_factory=list)
+    overall_severity: HybridSeverity | None = None
+    engine_used: AnalysisMode | None = None
+    success: bool | None = None
+    error: str | None = None
+    sources: list[str] = field(default_factory=list)
+    analysis_timestamp: str = ""
+
+    def __post_init__(self) -> None:
+        if self.success is None:
+            self.success = self.ok
+        else:
+            self.ok = self.success
+
+        if self.engine_used is None:
+            self.engine_used = self.mode
+        else:
+            self.mode = self.engine_used
+
+        if self.error is None:
+            self.error = self.error_message
+        elif self.error_message is None:
+            self.error_message = self.error
+
+        if not self.medications and self.normalized_drugs:
+            self.medications = list(self.normalized_drugs)
+        elif not self.normalized_drugs and self.medications:
+            self.normalized_drugs = list(self.medications)
+
+        if not self.standardized_interactions and self.interactions:
+            self.standardized_interactions = [
+                to_hybrid_interaction(item, default_engine=self.mode)
+                for item in self.interactions
+            ]
+
+        if not self.sources and self.standardized_interactions:
+            seen_sources: set[str] = set()
+            collected: list[str] = []
+            for item in self.standardized_interactions:
+                src = item.source.strip()
+                if src and src not in seen_sources:
+                    seen_sources.add(src)
+                    collected.append(src)
+            self.sources = collected
+
+        if self.overall_severity is None:
+            self.overall_severity = compute_overall_severity(
+                self.standardized_interactions,
+                success=bool(self.ok),
+            )
+
+        if not self.analysis_timestamp:
+            self.analysis_timestamp = datetime.now(timezone.utc).isoformat()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the common hybrid result to a JSON-compatible dictionary."""
+        return {
+            "success": bool(self.ok),
+            "engine_used": self.mode,
+            "medications": list(self.medications),
+            "unknown_drugs": list(self.unknown_drugs),
+            "rxnorm_ids": dict(self.rxnorm_ids),
+            "overall_severity": self.overall_severity,
+            "interactions": [item.to_dict() for item in self.standardized_interactions],
+            "sources": list(self.sources),
+            "error_code": self.error_code,
+            "error": self.error,
+            "notice": self.notice,
+            "fallback_used": self.fallback_used,
+            "fallback_notice": self.fallback_notice,
+            "analysis_timestamp": self.analysis_timestamp,
+        }
+
+    def to_json(self, *, indent: int | None = 2) -> str:
+        """Serialize the common hybrid result to a UTF-8 JSON string."""
+        return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
 
 
 def _clean_drug_inputs(drugs: list[str] | tuple[str, ...] | None) -> list[str]:
@@ -109,11 +234,19 @@ class HybridEngine:
         *,
         local_engine: LocalInteractionEngine | None = None,
         cloud_engine: CloudEngine | None = None,
+        remote_cloud_client: RemoteCloudClient | None = None,
         network_checker: NetworkChecker | None = None,
         local_db_path: str | Path | None = None,
     ) -> None:
         self.local_db_path = local_db_path
         self.local_engine = local_engine or LocalInteractionEngine(db_path=local_db_path)
+
+        if remote_cloud_client is not None:
+            self.remote_cloud_client: RemoteCloudClient | None = remote_cloud_client
+        elif cloud_engine is None and (os.getenv("MEDCLASH_API_BASE_URL") or "").strip():
+            self.remote_cloud_client = RemoteCloudClient()
+        else:
+            self.remote_cloud_client = None
 
         if cloud_engine is not None:
             self.cloud_engine = cloud_engine
@@ -196,6 +329,33 @@ class HybridEngine:
                 cleaned_drugs,
                 foods=cleaned_foods,
                 source_type=source_type,
+            )
+        except LocalDatabaseError as exc:
+            logger.warning("Local database manager error: %s", exc)
+            if isinstance(exc, DatabaseCorruptedError):
+                user_msg = (
+                    "La base de données locale SQLite est corrompue ou illisible. "
+                    "Réinstallez l'application ou restaurez la base embarquée."
+                )
+            elif isinstance(exc, MissingRequiredTablesError):
+                user_msg = (
+                    "La base de données locale est incomplète (tables manquantes)."
+                )
+            elif isinstance(exc, (IncompatibleSchemaVersionError, MigrationFailedError)):
+                user_msg = (
+                    "La version de la base de données locale est incompatible "
+                    "ou la mise à jour locale a échoué."
+                )
+            else:
+                user_msg = (
+                    "La base de données locale SQLite est inaccessible : "
+                    f"{exc}"
+                )
+            return HybridAnalysisResult(
+                mode="LOCAL",
+                ok=False,
+                error_code="SQLITE_UNAVAILABLE",
+                error_message=user_msg,
             )
         except (FileNotFoundError, sqlite3.Error, OSError) as exc:
             logger.warning("Local SQLite engine unavailable: %s", exc)
@@ -308,6 +468,9 @@ class HybridEngine:
             )
 
         cleaned_foods = _clean_food_inputs(foods)
+
+        if self.remote_cloud_client is not None and self.remote_cloud_client.is_configured:
+            return self._analyze_via_remote_backend(cleaned_drugs, cleaned_foods)
 
         try:
             normalized_objs: list[Drug] = [
@@ -426,12 +589,90 @@ class HybridEngine:
             notice=notice,
         )
 
+    def _analyze_via_remote_backend(
+        self,
+        cleaned_drugs: list[str],
+        cleaned_foods: list[str],
+    ) -> HybridAnalysisResult:
+        """Delegate CLOUD analysis to the remote HTTPS backend (no local fallback)."""
+        assert self.remote_cloud_client is not None
+        try:
+            data = self.remote_cloud_client.analyze(cleaned_drugs, foods=cleaned_foods)
+        except RemoteCloudError as exc:
+            error_code: ErrorCode = (
+                "EMPTY_RESULT" if exc.code == "EMPTY_RESULT" else "CLOUD_UNAVAILABLE"
+            )
+            return HybridAnalysisResult(
+                mode="CLOUD",
+                ok=False,
+                error_code=error_code,
+                error_message=exc.message,
+            )
+
+        try:
+            standardized = self.remote_cloud_client.parse_interactions(
+                list(data.get("interactions") or [])
+            )
+        except (TypeError, ValueError) as exc:
+            logger.warning("Invalid interaction items from remote backend: %s", exc)
+            return HybridAnalysisResult(
+                mode="CLOUD",
+                ok=False,
+                error_code="EMPTY_RESULT",
+                error_message="Réponse d'interactions invalide reçue du serveur Cloud.",
+            )
+
+        success = bool(data.get("success"))
+        raw_error_code = data.get("error_code")
+        mapped_code: ErrorCode | None = (
+            raw_error_code
+            if raw_error_code
+            in (
+                "NO_DRUGS",
+                "INVALID_MODE",
+                "SQLITE_UNAVAILABLE",
+                "OFFLINE",
+                "CLOUD_UNAVAILABLE",
+                "UNRECOGNIZED_DRUGS",
+                "EMPTY_RESULT",
+                "INTERNAL_ERROR",
+            )
+            else ("CLOUD_UNAVAILABLE" if not success else None)
+        )
+        return HybridAnalysisResult(
+            mode="CLOUD",
+            ok=success,
+            interactions=standardized,
+            standardized_interactions=standardized,
+            normalized_drugs=list(data.get("medications") or []),
+            unknown_drugs=list(data.get("unknown_drugs") or []),
+            rxnorm_ids=dict(data.get("rxnorm_ids") or {}),
+            overall_severity=data.get("overall_severity"),
+            sources=list(data.get("sources") or []),
+            error_code=mapped_code,
+            error_message=data.get("error"),
+            notice=data.get("notice"),
+            analysis_timestamp=str(data.get("analysis_timestamp") or ""),
+        )
+
     def health_check(self) -> dict[str, Any]:
         """Check availability of Internet, Cloud services (Gemini/RxNorm/OpenFDA), and local SQLite."""
-        local_path = _resolve_db_path(
-            self.local_db_path if self.local_db_path is not None else getattr(self.local_engine, "db_path", DEFAULT_DB_PATH)
-        )
-        local_db_available = local_path.is_file()
+        if self.local_db_path is not None:
+            local_path = _resolve_db_path(self.local_db_path)
+            local_db_available = local_path.is_file()
+        else:
+            db_manager = getattr(self.local_engine, "db_manager", None)
+            if isinstance(db_manager, LocalDatabaseManager):
+                try:
+                    local_db_available = db_manager.ensure_initialized().is_file()
+                except LocalDatabaseError as exc:
+                    logger.warning("LocalDatabaseManager health_check failed: %s", exc)
+                    local_db_available = False
+            else:
+                local_path = _resolve_db_path(
+                    getattr(self.local_engine, "db_path", DEFAULT_DB_PATH)
+                )
+                local_db_available = local_path.is_file()
 
         try:
             online = bool(self.network_checker.is_online())
@@ -447,6 +688,18 @@ class HybridEngine:
                 "local_db_available": local_db_available,
                 "services": {},
                 "error": "Connexion Internet indisponible.",
+            }
+
+        if self.remote_cloud_client is not None and self.remote_cloud_client.is_configured:
+            remote_health = self.remote_cloud_client.health_check()
+            remote_ok = remote_health.get("status") == "ok"
+            return {
+                "online": True,
+                "cloud_available": remote_ok,
+                "degraded": False,
+                "local_db_available": local_db_available,
+                "services": {"backend": remote_health},
+                "error": None if remote_ok else remote_health.get("error", "Backend Cloud indisponible."),
             }
 
         try:

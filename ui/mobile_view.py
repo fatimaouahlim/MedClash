@@ -8,20 +8,15 @@ from typing import Any
 
 import flet as ft
 
-from models.analysis_models import AnalysisMode, InteractionItem
-from services.cloud_engine import CloudEngine
-from services.cloud_ocr import CloudOCRService
-from services.explainer import Explainer
-from services.gemini_service import GeminiService
+from models.analysis_models import AnalysisMode, HybridInteraction, InteractionItem
 from services.hybrid_engine import HybridAnalysisResult, HybridEngine
 from services.ingredient_resolver import IngredientResolver, ResolverError
-from services.interaction_store import InteractionStore
-from services.local_ocr import extract_drugs_offline
 from services.models import Interaction
 from services.network_checker import NetworkChecker
-from services.openfda_service import OpenFDAService
+from services.ocr_provider import AndroidMLKitOCRProvider, OCRResult, get_ocr_provider
+from services.remote_cloud_client import RemoteCloudClient
 from services.sync_manager import SyncManager
-from ui.home_view import FOOD_OPTIONS, build_home_view
+from ui.home_view import build_home_view
 from ui.results_view import build_results_view
 
 
@@ -162,27 +157,27 @@ def build_legal_notice() -> ft.Control:
 def _status_pill(label: str, fg: str, bg: str) -> ft.Control:
     """Build a compact status badge pill."""
     return ft.Container(
-        content=ft.Text(label, size=12, weight=ft.FontWeight.W_600, color=fg),
+        content=ft.Text(label, size=11, weight=ft.FontWeight.W_600, color=fg),
         bgcolor=bg,
         border_radius=999,
-        padding=ft.Padding(left=10, top=5, right=10, bottom=5),
+        padding=ft.Padding(left=8, top=3, right=8, bottom=3),
     )
 
 
 def build_status_indicators(health: Mapping[str, Any]) -> ft.Control:
-    """Build status pills for Network, SQLite, and Cloud services availability."""
+    """Build compact status pills for Network, SQLite, and Cloud services."""
     online = bool(health.get("online", False))
     sqlite_ok = bool(health.get("local_db_available", False))
     cloud_ok = bool(health.get("cloud_available", False))
     degraded = bool(health.get("degraded", False))
 
     net_pill = _status_pill(
-        "Réseau : En ligne" if online else "Réseau : Hors-ligne",
+        "Réseau : En ligne" if online else "Réseau : Hors ligne",
         "#137333" if online else "#B42318",
         "#E6F4EA" if online else "#FDECEC",
     )
     sqlite_pill = _status_pill(
-        "SQLite : Prête" if sqlite_ok else "SQLite : Indisponible",
+        "Base locale : Prête" if sqlite_ok else "Base locale : Indisponible",
         "#137333" if sqlite_ok else "#B42318",
         "#E6F4EA" if sqlite_ok else "#FDECEC",
     )
@@ -191,9 +186,9 @@ def build_status_indicators(health: Mapping[str, Any]) -> ft.Control:
     elif degraded:
         cloud_pill = _status_pill("Cloud : Dégradé", "#805B00", "#FFF4D6")
     else:
-        cloud_pill = _status_pill("Cloud : Indisponible", "#64748B", "#EEF2F6")
+        cloud_pill = _status_pill("Cloud : Indisponible", "#475569", "#E2E8F0")
 
-    return ft.Row(controls=[net_pill, sqlite_pill, cloud_pill], spacing=6, wrap=True)
+    return ft.Row(controls=[net_pill, sqlite_pill, cloud_pill], spacing=6, run_spacing=6, wrap=True)
 
 
 def build_mode_selector(
@@ -205,9 +200,9 @@ def build_mode_selector(
     """Build the explicit LOCAL / CLOUD mode selector bar."""
     is_local = selected_mode == "LOCAL"
     mode_desc = (
-        "Mode actif : LOCAL (SQLite hors ligne, sans RxNorm/OpenFDA/Gemini)"
+        "Mode LOCAL : analyse hors ligne avec la base SQLite."
         if is_local
-        else "Mode actif : CLOUD (RxNorm + OpenFDA + Gemini en ligne)"
+        else "Mode CLOUD : analyse en ligne via RxNorm, OpenFDA et Gemini."
     )
     return ft.Container(
         content=ft.Column(
@@ -215,10 +210,15 @@ def build_mode_selector(
                 ft.Row(
                     controls=[
                         ft.Button(
-                            content="LOCAL (Hors-ligne)",
+                            content="LOCAL (Hors ligne)",
                             icon=ft.Icons.STORAGE_OUTLINED,
-                            bgcolor=_BLUE if is_local else "#FFFFFF",
+                            bgcolor=_BLUE if is_local else "#F1F5F9",
                             color="#FFFFFF" if is_local else _TEXT,
+                            height=42,
+                            style=ft.ButtonStyle(
+                                shape=ft.RoundedRectangleBorder(radius=10),
+                                side=None if is_local else ft.BorderSide(1, "#CBD5E1"),
+                            ),
                             disabled=busy,
                             expand=True,
                             on_click=lambda _: on_select_mode("LOCAL"),
@@ -226,8 +226,13 @@ def build_mode_selector(
                         ft.Button(
                             content="CLOUD (En ligne)",
                             icon=ft.Icons.CLOUD_OUTLINED,
-                            bgcolor=_BLUE if not is_local else "#FFFFFF",
+                            bgcolor=_BLUE if not is_local else "#F1F5F9",
                             color="#FFFFFF" if not is_local else _TEXT,
+                            height=42,
+                            style=ft.ButtonStyle(
+                                shape=ft.RoundedRectangleBorder(radius=10),
+                                side=None if not is_local else ft.BorderSide(1, "#CBD5E1"),
+                            ),
                             disabled=busy,
                             expand=True,
                             on_click=lambda _: on_select_mode("CLOUD"),
@@ -238,8 +243,10 @@ def build_mode_selector(
                 ft.Text(mode_desc, size=12, weight=ft.FontWeight.W_600, color=_BLUE_DARK),
             ],
             spacing=6,
+            tight=True,
         ),
         bgcolor="#FFFFFF",
+        border=ft.Border.all(1, "#DCE6EC"),
         border_radius=12,
         padding=10,
     )
@@ -260,8 +267,9 @@ def format_hybrid_results_as_text(
     """Format a ``HybridAnalysisResult`` into readable plain text for clipboard copy."""
     timestamp = datetime.now().astimezone().strftime("%d/%m/%Y à %H:%M")
     lines = [
-        f"MedClash - Résultat de l'analyse ({result.mode}) - {timestamp}",
-        f"Médicaments reconnus : {', '.join(result.normalized_drugs) or 'Aucun'}",
+        f"MedClash - Résultat de l'analyse ({result.engine_used or result.mode}) - {timestamp}",
+        f"Gravité globale : {result.overall_severity or 'UNKNOWN'}",
+        f"Médicaments reconnus : {', '.join(result.medications) or 'Aucun'}",
         f"Médicaments non reconnus : {', '.join(result.unknown_drugs) or 'Aucun'}",
         f"Aliments : {', '.join(foods) if foods else 'Aucun aliment sélectionné'}",
         "",
@@ -272,23 +280,18 @@ def format_hybrid_results_as_text(
     if not result.ok and result.error_message:
         lines.append(f"Erreur ({result.error_code or 'ERREUR'}) : {result.error_message}")
         lines.append("")
-    for item in result.interactions:
-        if isinstance(item, Interaction):
-            lines.append(f"- [{item.severity}] {item.title} (Source : {item.source})")
-            lines.append(f"  {item.explanation_fr}")
-            if item.original_excerpt:
-                lines.append(f"  Extrait OpenFDA : {item.original_excerpt}")
-            for q in item.pharmacist_questions:
-                lines.append(f"  Question pharmacien : {q}")
-        elif isinstance(item, InteractionItem):
-            lines.append(f"- [{item.severity}] {item.pair} (Source : {item.source})")
-            lines.append(f"  {item.summary}")
-            if item.mechanism:
-                lines.append(f"  Mécanisme : {item.mechanism}")
-            if item.openfda_excerpt:
-                lines.append(f"  Extrait OpenFDA : {item.openfda_excerpt}")
-            if item.pharmacist_question:
-                lines.append(f"  Question pharmacien : {item.pharmacist_question}")
+    for item in result.standardized_interactions:
+        display_title = item.title or (
+            f"{item.drug_a} + {item.drug_b}" if item.drug_b else item.drug_a
+        )
+        lines.append(f"- [{item.severity}] {display_title} (Source : {item.source or 'Non précisée'} | Moteur : {item.engine})")
+        lines.append(f"  {item.description}")
+        if item.mechanism:
+            lines.append(f"  Mécanisme : {item.mechanism}")
+        if item.original_excerpt:
+            lines.append(f"  Extrait OpenFDA : {item.original_excerpt}")
+        for q in item.pharmacist_questions:
+            lines.append(f"  Question pharmacien : {q}")
         lines.append("")
     if result.notice:
         lines.append(f"Note : {result.notice}")
@@ -412,84 +415,60 @@ def build_hybrid_results_view(
         )
     )
 
-    for item in result.interactions:
-        if isinstance(item, Interaction):
-            fg, bg, sev_label = _SEVERITY_STYLES.get(item.severity, _SEVERITY_STYLES["UNKNOWN"])
-            card_controls: list[ft.Control] = [
-                _status_pill(sev_label, fg, bg),
-                ft.Text(item.title, size=16, weight=ft.FontWeight.W_700, color=_TEXT),
-                ft.Text(item.explanation_fr, size=14, color=_TEXT),
+    for item in result.standardized_interactions:
+        fg, bg, sev_label = _SEVERITY_STYLES.get(item.severity, _SEVERITY_STYLES["UNKNOWN"])
+        display_title = item.title or (
+            f"{item.drug_a} + {item.drug_b}" if item.drug_b else item.drug_a
+        )
+        source_line = f"Source : {item.source or 'Non précisée'} ({item.engine})"
+        if item.degraded:
+            source_line += " — explication de secours sans Gemini"
+        card_controls: list[ft.Control] = [
+            _status_pill(sev_label, fg, bg),
+            ft.Text(display_title, size=16, weight=ft.FontWeight.W_700, color=_TEXT),
+            ft.Text(item.description, size=14, color=_TEXT),
+            ft.Text(source_line, size=12, color=_MUTED),
+        ]
+        if item.mechanism:
+            card_controls.append(ft.Text(f"Mécanisme : {item.mechanism}", size=12, color=_MUTED))
+        if item.confidence is not None:
+            card_controls.append(
+                ft.Text(f"Confiance : {round(item.confidence * 100)}%", size=12, color=_MUTED)
+            )
+        if item.original_excerpt:
+            excerpt_prefix = "Extrait OpenFDA (cache) : " if item.engine == "LOCAL" else "Extrait OpenFDA : "
+            card_controls.append(
+                ft.Container(
+                    content=ft.Text(f"{excerpt_prefix}{item.original_excerpt}", size=12, color=_TEXT),
+                    bgcolor="#F5F8FA",
+                    border_radius=8,
+                    padding=8,
+                )
+            )
+        for ev in item.evidence:
+            if isinstance(ev, Mapping):
+                ev_src = ev.get("source") or ev.get("section") or "Preuve"
+                ev_txt = ev.get("excerpt") or ev.get("text") or ""
+                if ev_txt and ev_txt != item.original_excerpt:
+                    card_controls.append(
+                        ft.Text(f"Preuve ({ev_src}) : {ev_txt}", size=12, color=_MUTED)
+                    )
+        if item.pharmacist_questions:
+            card_controls.append(
                 ft.Text(
-                    f"Source : {item.source or 'Non précisée'}"
-                    + (" (explication de secours sans Gemini)" if item.degraded else ""),
-                    size=12,
-                    color=_MUTED,
-                ),
-            ]
-            if item.original_excerpt:
-                card_controls.append(
-                    ft.Container(
-                        content=ft.Text(f"Extrait OpenFDA : {item.original_excerpt}", size=12, color=_TEXT),
-                        bgcolor="#F5F8FA",
-                        border_radius=8,
-                        padding=8,
-                    )
-                )
-            for ev in item.evidence:
-                if isinstance(ev, Mapping):
-                    ev_src = ev.get("source") or ev.get("section") or "Preuve"
-                    ev_txt = ev.get("excerpt") or ev.get("text") or ""
-                    if ev_txt:
-                        card_controls.append(
-                            ft.Text(f"Preuve ({ev_src}) : {ev_txt}", size=12, color=_MUTED)
-                        )
-            if item.pharmacist_questions:
-                card_controls.append(
-                    ft.Text(
-                        "Questions pour le pharmacien :\n• " + "\n• ".join(item.pharmacist_questions),
-                        size=13,
-                        color=_BLUE_DARK,
-                    )
-                )
-            controls.append(
-                ft.Container(
-                    content=ft.Column(controls=card_controls, spacing=6),
-                    bgcolor="#FFFFFF",
-                    border_radius=14,
-                    padding=14,
+                    "Questions pour le pharmacien :\n• " + "\n• ".join(item.pharmacist_questions),
+                    size=13,
+                    color=_BLUE_DARK,
                 )
             )
-        elif isinstance(item, InteractionItem):
-            fg, bg, sev_label = _SEVERITY_STYLES.get(item.severity, _SEVERITY_STYLES["UNKNOWN"])
-            card_controls = [
-                _status_pill(sev_label, fg, bg),
-                ft.Text(item.pair, size=16, weight=ft.FontWeight.W_700, color=_TEXT),
-                ft.Text(item.summary, size=14, color=_TEXT),
-                ft.Text(f"Source : {item.source}", size=12, color=_MUTED),
-            ]
-            if item.mechanism:
-                card_controls.append(ft.Text(f"Mécanisme : {item.mechanism}", size=12, color=_MUTED))
-            if item.openfda_excerpt:
-                card_controls.append(
-                    ft.Container(
-                        content=ft.Text(f"Extrait OpenFDA (cache) : {item.openfda_excerpt}", size=12, color=_TEXT),
-                        bgcolor="#F5F8FA",
-                        border_radius=8,
-                        padding=8,
-                    )
-                )
-            if item.pharmacist_question:
-                card_controls.append(
-                    ft.Text(f"Question pour le pharmacien : {item.pharmacist_question}", size=13, color=_BLUE_DARK)
-                )
-            controls.append(
-                ft.Container(
-                    content=ft.Column(controls=card_controls, spacing=6),
-                    bgcolor="#FFFFFF",
-                    border_radius=14,
-                    padding=14,
-                )
+        controls.append(
+            ft.Container(
+                content=ft.Column(controls=card_controls, spacing=6),
+                bgcolor="#FFFFFF",
+                border_radius=14,
+                padding=14,
             )
+        )
 
     notice_text = result.notice or (
         "Vérification non exhaustive : l'absence de données ne garantit pas l'absence d'interaction."
@@ -513,34 +492,21 @@ def build_mobile_app(page: ft.Page) -> None:
     page.padding = 0
     page.theme = ft.Theme(color_scheme_seed=_BLUE)
 
-    gemini_service = GeminiService()
-    cloud_ocr_service = CloudOCRService()
+    ocr_provider = get_ocr_provider(page=page)
     resolver = IngredientResolver(cache_db_path="data/medclash_cache.db")
-    store: InteractionStore | None = None
-    explainer = Explainer(gemini_service)
-    openfda = OpenFDAService()
     network_checker = NetworkChecker()
-    engine = CloudEngine(
-        resolver,
-        store,
-        explainer,
-        openfda=openfda,
-        network_checker=network_checker,
-    )
+    remote_cloud_client = RemoteCloudClient()
     hybrid_engine = HybridEngine(
-        cloud_engine=engine,
+        remote_cloud_client=remote_cloud_client,
         network_checker=network_checker,
     )
-    sync_manager = SyncManager(network_checker, engine)
-    medication_fields = [
-        ft.TextField(label="Medication name", hint_text="e.g. ibuprofen")
-    ]
-    food_checks = [ft.Checkbox(label=food) for food in FOOD_OPTIONS]
+    sync_manager = SyncManager(network_checker, hybrid_engine.cloud_engine)
     state: dict[str, Any] = {
         "active_tab": 0,
         "selected_mode": "CLOUD",
         "busy": False,
         "message": "",
+        "medications": [],
         "ocr_result": None,
         "ocr_confirmations": [],
         "identity_resolution": None,
@@ -557,14 +523,21 @@ def build_mobile_app(page: ft.Page) -> None:
         "last_mode": None,
         "result": None,
         "hybrid_result": None,
-        "stored_gemini_key": "",
     }
+    medication_input = ft.TextField(
+        hint_text="Nom du médicament",
+        expand=True,
+        border_radius=10,
+        bgcolor="#F8FAFC",
+        text_size=14,
+    )
 
     content = ft.Container(expand=True)
     navigation = ft.NavigationBar(
         selected_index=0,
         bgcolor="#FFFFFF",
         indicator_color=_GREEN,
+        label_behavior=ft.NavigationBarLabelBehavior.ALWAYS_SHOW,
         destinations=[
             ft.NavigationBarDestination(
                 icon=ft.Icons.HOME_OUTLINED,
@@ -592,67 +565,9 @@ def build_mobile_app(page: ft.Page) -> None:
     page.services.append(file_picker)
     clipboard = ft.Clipboard()
     page.services.append(clipboard)
-    shared_prefs = ft.SharedPreferences()
-    page.services.append(shared_prefs)
-    gemini_key_field = ft.TextField(
-        label="Clé API Gemini",
-        hint_text="Collez votre clé Gemini ici (optionnel)",
-        password=True,
-        can_reveal_password=True,
-    )
-
-    def has_gemini_key() -> bool:
-        config_err = getattr(gemini_service, "_configuration_error", None)
-        if isinstance(config_err, dict) and config_err.get("code") == "missing_api_key":
-            return False
-        return True
-
-    async def load_stored_api_key() -> None:
-        try:
-            stored = await shared_prefs.get("gemini_api_key")
-        except Exception:
-            stored = None
-        if isinstance(stored, str) and stored.strip():
-            state["stored_gemini_key"] = stored.strip()
-            gemini_key_field.value = stored.strip()
-            gemini_service.configure_api_key(stored.strip())
-            cloud_ocr_service.configure_api_key(stored.strip())
-            engine.config.GEMINI_API_KEY = stored.strip()
-            render()
-
-    async def save_gemini_key(_: ft.ControlEvent) -> None:
-        key_value = (gemini_key_field.value or "").strip()
-        try:
-            if key_value:
-                await shared_prefs.set("gemini_api_key", key_value)
-            else:
-                await shared_prefs.remove("gemini_api_key")
-        except Exception:
-            page.show_dialog(ft.SnackBar("Impossible d'enregistrer la clé"))
-            return
-        state["stored_gemini_key"] = key_value
-        gemini_service.configure_api_key(key_value or None)
-        cloud_ocr_service.configure_api_key(key_value or None)
-        engine.config.GEMINI_API_KEY = key_value
-        page.show_dialog(
-            ft.SnackBar(
-                "Clé Gemini enregistrée"
-                if key_value
-                else "Clé Gemini supprimée"
-            )
-        )
-        render()
-
-    async def clear_gemini_key(_: ft.ControlEvent) -> None:
-        gemini_key_field.value = ""
-        await save_gemini_key(_)
 
     def selected_foods() -> list[str]:
-        return [
-            check.label
-            for check in food_checks
-            if check.value is True and isinstance(check.label, str)
-        ]
+        return []
 
     async def copy_text(text: str) -> None:
         try:
@@ -662,11 +577,22 @@ def build_mobile_app(page: ft.Page) -> None:
             return
         page.show_dialog(ft.SnackBar("Résultat copié"))
 
-    async def refresh_network_status() -> None:
+    status_bar_container = ft.Container(
+        content=build_status_indicators(state["health"])
+    )
+
+    async def refresh_network_status(*, full_render: bool = False) -> None:
         health = await asyncio.to_thread(hybrid_engine.health_check)
         state["health"] = health
         state["online"] = bool(health.get("online", False))
-        render()
+        status_bar_container.content = build_status_indicators(health)
+        if full_render:
+            render()
+            return
+        try:
+            status_bar_container.update()
+        except Exception:
+            pass
 
     def select_mode(mode: AnalysisMode) -> None:
         state["selected_mode"] = mode
@@ -679,7 +605,7 @@ def build_mobile_app(page: ft.Page) -> None:
         state["active_tab"] = 0
         state["identity_resolution"] = None
         state["message"] = (
-            "Mode LOCAL sélectionné. Cliquez sur « Check Interactions » "
+            "Mode LOCAL sélectionné. Appuyez sur « Vérifier les interactions » "
             "pour analyser hors ligne avec la base SQLite."
         )
         render()
@@ -701,15 +627,40 @@ def build_mobile_app(page: ft.Page) -> None:
     navigation.on_change = update_tab
 
     def add_medication(_: ft.ControlEvent | None = None) -> None:
-        medication_fields.append(
-            ft.TextField(label="Medication name", hint_text="e.g. ibuprofen")
-        )
+        raw = (medication_input.value or "").strip()
+        if not raw:
+            show_message("Saisissez un nom de médicament avant d'ajouter.")
+            return
+        existing_lower = {m.casefold() for m in state["medications"]}
+        if raw.casefold() not in existing_lower:
+            state["medications"].append(raw)
+        medication_input.value = ""
         state["message"] = ""
         render()
 
+    def on_medication_input_change(_: ft.ControlEvent) -> None:
+        """Update only the analyze button availability without rebuilding the screen."""
+        analyze_button = state.get("_analyze_button")
+        if not isinstance(analyze_button, ft.Button):
+            return
+        has_meds = len(state["medications"]) > 0 or bool(
+            isinstance(medication_input.value, str) and medication_input.value.strip()
+        )
+        should_disable = (not has_meds) or bool(state["busy"])
+        if analyze_button.disabled != should_disable:
+            analyze_button.disabled = should_disable
+            analyze_button.bgcolor = "#94A3B8" if should_disable else _BLUE
+            try:
+                analyze_button.update()
+            except Exception:
+                pass
+
+    medication_input.on_change = on_medication_input_change
+    medication_input.on_submit = add_medication
+
     def remove_medication(index: int) -> None:
-        if len(medication_fields) > 1:
-            medication_fields.pop(index)
+        if 0 <= index < len(state["medications"]):
+            state["medications"].pop(index)
         state["message"] = ""
         render()
 
@@ -743,13 +694,16 @@ def build_mobile_app(page: ft.Page) -> None:
         }
 
     async def check_interactions(_: ft.ControlEvent) -> None:
-        medication_names = [
-            field.value.strip()
-            for field in medication_fields
-            if isinstance(field.value, str) and field.value.strip()
-        ]
-        if len(medication_names) != len(medication_fields):
-            show_message("Enter a name for every medication before continuing.")
+        pending = (medication_input.value or "").strip()
+        if pending:
+            existing_lower = {m.casefold() for m in state["medications"]}
+            if pending.casefold() not in existing_lower:
+                state["medications"].append(pending)
+            medication_input.value = ""
+
+        medication_names = list(state["medications"])
+        if not medication_names:
+            show_message("Ajoutez au moins un médicament avant de lancer l'analyse.")
             return
 
         mode: AnalysisMode = state["selected_mode"]
@@ -762,15 +716,10 @@ def build_mobile_app(page: ft.Page) -> None:
         if mode == "CLOUD":
             await refresh_network_status()
 
-        foods_arg = (
-            [food.lower() for food in selected_foods()]
-            if mode == "LOCAL"
-            else selected_foods()
-        )
         hybrid_result = await asyncio.to_thread(
             hybrid_engine.analyze,
             medication_names,
-            foods=foods_arg,
+            foods=selected_foods(),
             mode=mode,
         )
         state["hybrid_result"] = hybrid_result
@@ -779,15 +728,110 @@ def build_mobile_app(page: ft.Page) -> None:
         state["active_tab"] = 1
         render()
 
+    async def _run_ocr_on_image(image_path: str, *, cleanup_temp: bool = False) -> None:
+        state["ocr_result"] = None
+        state["ocr_confirmations"] = []
+        state["busy"] = True
+        state["message"] = ""
+        render()
+
+        ocr_res: OCRResult = await asyncio.to_thread(
+            ocr_provider.recognize_medications,
+            image_path,
+            cleanup_temp=cleanup_temp,
+        )
+        if not ocr_res.ok:
+            state["message"] = ocr_res.error_message or (
+                "La lecture OCR de l'image a échoué. Saisissez les médicaments manuellement."
+            )
+            state["busy"] = False
+            render()
+            return
+
+        if not ocr_res.medications:
+            raw_hint = (
+                f" Texte lu : « {ocr_res.raw_text[:120]} »."
+                if ocr_res.raw_text
+                else ""
+            )
+            state["message"] = (
+                (ocr_res.error_message or "Aucun médicament connu détecté sur cette image.")
+                + raw_hint
+                + " Ajoutez-les manuellement."
+            )
+            state["busy"] = False
+            render()
+            return
+
+        state["ocr_result"] = {
+            "mode": state["selected_mode"],
+            "provider": ocr_res.provider,
+            "raw_text": ocr_res.raw_text,
+            "medications": [
+                {
+                    "name": item.name,
+                    "dosage": item.dosage or "",
+                    "confidence": item.confidence,
+                    "source": item.source,
+                }
+                for item in ocr_res.medications
+            ],
+        }
+        state["ocr_confirmations"] = [
+            {
+                "ocr_name": item.name,
+                "name": ft.TextField(
+                    label="Confirmer le nom du médicament",
+                    value=item.name,
+                ),
+                "dosage": ft.TextField(
+                    label="Dosage",
+                    value=item.dosage or "",
+                    hint_text="Laissez vide si absent",
+                ),
+                "identity_confirmed": ft.Checkbox(
+                    label="J'ai vérifié ce nom de médicament"
+                ),
+                "dosage_confirmed": ft.Checkbox(
+                    label="J'ai vérifié le dosage (ou aucun visible)"
+                ),
+            }
+            for item in ocr_res.medications
+        ]
+        state["message"] = (
+            "Médicaments détectés hors ligne. Vérifiez et confirmez chaque entrée "
+            "avant de lancer l'analyse."
+        )
+        state["busy"] = False
+        render()
+
+    async def capture_prescription(_: ft.ControlEvent) -> None:
+        if isinstance(ocr_provider, AndroidMLKitOCRProvider):
+            cap = await asyncio.to_thread(ocr_provider.capture_image)
+            if not cap.get("ok") or not cap.get("path"):
+                show_message(
+                    str(
+                        cap.get("error_message")
+                        or "Capture photo indisponible. Utilisez « Importer une ordonnance »."
+                    )
+                )
+                return
+            await _run_ocr_on_image(str(cap["path"]), cleanup_temp=True)
+            return
+        show_message(
+            "La caméra native est disponible sur Android. Sur ordinateur, "
+            "utilisez « Importer une ordonnance »."
+        )
+
     async def upload_prescription(_: ft.ControlEvent) -> None:
         try:
             selected_files = await file_picker.pick_files(
-                dialog_title="Select a prescription image",
+                dialog_title="Choisir une image d'ordonnance",
                 file_type=ft.FilePickerFileType.IMAGE,
                 allow_multiple=False,
             )
         except (OSError, RuntimeError, ValueError):
-            show_message("The prescription image could not be selected.")
+            show_message("Impossible de sélectionner l'image de l'ordonnance.")
             return
         if not selected_files:
             return
@@ -799,111 +843,11 @@ def build_mobile_app(page: ft.Page) -> None:
             not in _SUPPORTED_IMAGE_EXTENSIONS
         ):
             show_message(
-                "Choose a local JPG, PNG, or WebP image to use prescription reading."
+                "Choisissez une image locale JPG, PNG ou WebP."
             )
             return
 
-        state["ocr_result"] = None
-        state["ocr_confirmations"] = []
-        state["busy"] = True
-        state["message"] = ""
-        render()
-
-        mode: AnalysisMode = state["selected_mode"]
-        if mode == "LOCAL":
-            try:
-                detected_names = await asyncio.to_thread(
-                    extract_drugs_offline,
-                    selected_file.path,
-                )
-            except (OSError, RuntimeError, TypeError, ValueError):
-                detected_names = []
-            if not detected_names:
-                state["message"] = (
-                    "Aucun médicament détecté hors ligne sur cette image. "
-                    "Saisissez-les manuellement ou passez en mode CLOUD."
-                )
-            else:
-                state["ocr_result"] = {
-                    "mode": "LOCAL",
-                    "medications": [
-                        {"name": name, "dosage": ""} for name in detected_names
-                    ],
-                }
-                state["ocr_confirmations"] = [
-                    {
-                        "ocr_name": name,
-                        "name": ft.TextField(
-                            label="Confirm medication name",
-                            value=name,
-                        ),
-                        "dosage": ft.TextField(
-                            label="Dosage",
-                            value="",
-                            hint_text="Leave blank if none is visible",
-                        ),
-                        "identity_confirmed": ft.Checkbox(
-                            label="I verified this medication name"
-                        ),
-                        "dosage_confirmed": ft.Checkbox(
-                            label="I verified the dosage (or none is visible)"
-                        ),
-                    }
-                    for name in detected_names
-                ]
-            state["busy"] = False
-            render()
-            return
-
-        try:
-            ocr_result = await asyncio.to_thread(
-                cloud_ocr_service.analyze_prescription,
-                selected_file.path,
-            )
-            preflight = ocr_result
-        except (OSError, RuntimeError, TypeError, ValueError):
-            state["result"] = error_result(
-                "Prescription reading could not be completed. Please try again."
-            )
-            state["active_tab"] = 1
-        else:
-            extracted = ocr_result.get("medications") if isinstance(ocr_result, Mapping) else None
-            has_duplicate_error = False
-            if (
-                ocr_result.get("status") == "error"
-                or not isinstance(extracted, list)
-                or not extracted
-                or has_duplicate_error
-            ):
-                state["result"] = preflight
-                state["active_tab"] = 1
-            else:
-                state["ocr_result"] = ocr_result
-                state["ocr_confirmations"] = [
-                    {
-                        "ocr_name": item.get("name", ""),
-                        "name": ft.TextField(
-                            label="Confirm medication name",
-                            value=item.get("name", ""),
-                        ),
-                        "dosage": ft.TextField(
-                            label="Dosage",
-                            value=item.get("dosage") or "",
-                            hint_text="Leave blank if none is visible",
-                        ),
-                        "identity_confirmed": ft.Checkbox(
-                            label="I verified this medication name"
-                        ),
-                        "dosage_confirmed": ft.Checkbox(
-                            label="I verified the dosage (or none is visible)"
-                        ),
-                    }
-                    for item in extracted
-                    if isinstance(item, dict)
-                ]
-                state["message"] = ""
-        state["busy"] = False
-        render()
+        await _run_ocr_on_image(selected_file.path, cleanup_temp=False)
 
     async def analyze_confirmed_prescription(_: ft.ControlEvent) -> None:
         ocr_result = state["ocr_result"]
@@ -1035,14 +979,14 @@ def build_mobile_app(page: ft.Page) -> None:
             return ft.Column(
                 controls=[
                     ft.Text(
-                        "Results",
-                        size=24,
+                        "Résultats",
+                        size=22,
                         weight=ft.FontWeight.W_700,
                         color=_TEXT,
                     ),
                     ft.Container(
                         content=ft.Text(
-                            "Your medication check will appear here.",
+                            "Les résultats de votre vérification s'afficheront ici.",
                             color=_MUTED,
                         ),
                         bgcolor="#FFFFFF",
@@ -1050,15 +994,15 @@ def build_mobile_app(page: ft.Page) -> None:
                         padding=18,
                     ),
                     ft.Button(
-                        content="Back to Home",
+                        content="Retour à l'accueil",
                         icon=ft.Icons.HOME_OUTLINED,
                         color=_BLUE,
                         bgcolor=_GREEN,
-                        height=50,
+                        height=48,
                         on_click=lambda _: switch_tab(0),
                     ),
                 ],
-                spacing=14,
+                spacing=12,
                 expand=True,
             )
         controls = [
@@ -1083,18 +1027,16 @@ def build_mobile_app(page: ft.Page) -> None:
         return ft.Column(controls=controls, spacing=12, expand=True)
 
     def settings_page() -> ft.Control:
-        gemini_active = has_gemini_key()
-        status_text = (
-            "Explications Gemini activées"
-            if gemini_active
-            else "Explications Gemini désactivées"
+        backend_status = (
+            "Connecté au serveur HTTPS MedClash"
+            if remote_cloud_client.is_configured
+            else "Mode Cloud standard (URL serveur non définie)"
         )
-        status_color = "#137333" if gemini_active else "#805B00"
         return ft.Column(
             controls=[
                 ft.Text(
                     "Paramètres",
-                    size=24,
+                    size=22,
                     weight=ft.FontWeight.W_700,
                     color=_TEXT,
                 ),
@@ -1102,51 +1044,59 @@ def build_mobile_app(page: ft.Page) -> None:
                     content=ft.Column(
                         controls=[
                             ft.Text(
-                                "Clé API Google Gemini",
-                                size=18,
+                                "Mode d'analyse",
+                                size=16,
                                 weight=ft.FontWeight.W_600,
                                 color=_TEXT,
                             ),
                             ft.Text(
-                                status_text,
-                                size=14,
-                                weight=ft.FontWeight.W_600,
-                                color=status_color,
-                            ),
-                            ft.Text(
-                                "Sans clé Gemini, l'application fonctionne avec "
-                                "RxNorm et OpenFDA en utilisant des explications "
-                                "prédéfinies.",
-                                size=14,
+                                "Choisissez LOCAL pour analyser hors ligne avec la base SQLite "
+                                "embarquée, ou CLOUD pour analyser via le serveur MedClash.",
+                                size=13,
                                 color=_MUTED,
                             ),
-                            gemini_key_field,
-                            ft.Row(
-                                controls=[
-                                    ft.Button(
-                                        content="Enregistrer",
-                                        icon=ft.Icons.SAVE_OUTLINED,
-                                        bgcolor=_BLUE,
-                                        color="#FFFFFF",
-                                        on_click=save_gemini_key,
-                                    ),
-                                    ft.OutlinedButton(
-                                        content="Effacer",
-                                        icon=ft.Icons.DELETE_OUTLINE,
-                                        on_click=clear_gemini_key,
-                                    ),
-                                ],
-                                spacing=10,
+                            build_mode_selector(
+                                state["selected_mode"],
+                                select_mode,
+                                busy=state["busy"],
                             ),
                         ],
-                        spacing=12,
+                        spacing=10,
                     ),
                     bgcolor="#FFFFFF",
-                    border_radius=16,
-                    padding=18,
+                    border_radius=14,
+                    padding=16,
+                ),
+                ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(
+                                "Service Cloud MedClash",
+                                size=16,
+                                weight=ft.FontWeight.W_600,
+                                color=_TEXT,
+                            ),
+                            ft.Text(
+                                backend_status,
+                                size=13,
+                                weight=ft.FontWeight.W_600,
+                                color=_BLUE_DARK,
+                            ),
+                            ft.Text(
+                                "Les analyses Cloud et les explications sont gérées de manière "
+                                "sécurisée côté serveur. Aucune clé API n'est requise sur votre téléphone.",
+                                size=13,
+                                color=_MUTED,
+                            ),
+                        ],
+                        spacing=8,
+                    ),
+                    bgcolor="#FFFFFF",
+                    border_radius=14,
+                    padding=16,
                 ),
             ],
-            spacing=16,
+            spacing=14,
             expand=True,
         )
 
@@ -1154,8 +1104,8 @@ def build_mobile_app(page: ft.Page) -> None:
         return ft.Column(
             controls=[
                 ft.Text(
-                    "About MedClash",
-                    size=24,
+                    "À propos de MedClash",
+                    size=22,
                     weight=ft.FontWeight.W_700,
                     color=_TEXT,
                 ),
@@ -1163,43 +1113,42 @@ def build_mobile_app(page: ft.Page) -> None:
                     content=ft.Column(
                         controls=[
                             ft.Text(
-                                "Medication safety, made clearer.",
-                                size=18,
+                                "La sécurité médicamenteuse, plus claire.",
+                                size=17,
                                 weight=ft.FontWeight.W_600,
                                 color=_TEXT,
                             ),
                             ft.Text(
-                                "MedClash checks medication names against "
-                                "available drug references and presents the "
-                                "safety information those sources provide.",
-                                size=15,
+                                "MedClash compare vos médicaments avec les sources "
+                                "disponibles (base locale SQLite hors ligne ou RxNorm, "
+                                "OpenFDA et Gemini en ligne).",
+                                size=14,
                                 color=_MUTED,
                             ),
                             ft.Text(
-                                "This tool is informational and does not replace "
-                                "advice from a doctor or pharmacist. Available "
-                                "data may be incomplete; missing information "
-                                "does not prove that there is no interaction.",
-                                size=15,
+                                "Cet outil est informatif et ne remplace pas l'avis "
+                                "d'un médecin ou d'un pharmacien. L'absence de données "
+                                "ne garantit pas l'absence d'interaction.",
+                                size=14,
                                 color=_BLUE_DARK,
                             ),
                         ],
-                        spacing=12,
+                        spacing=10,
                     ),
                     bgcolor="#FFFFFF",
-                    border_radius=16,
-                    padding=18,
+                    border_radius=14,
+                    padding=16,
                 ),
                 ft.Button(
-                    content="Back to Home",
+                    content="Retour à l'accueil",
                     icon=ft.Icons.HOME_OUTLINED,
                     color=_BLUE,
                     bgcolor=_GREEN,
-                    height=50,
+                    height=48,
                     on_click=lambda _: switch_tab(0),
                 ),
             ],
-            spacing=16,
+            spacing=14,
             expand=True,
         )
 
@@ -1214,12 +1163,13 @@ def build_mobile_app(page: ft.Page) -> None:
         if active_tab == 0:
             view = build_home_view(
                 state=state,
-                medication_fields=medication_fields,
-                food_checks=food_checks,
+                medication_input=medication_input,
+                medications=state["medications"],
                 on_add_medication=add_medication,
                 on_remove_medication=remove_medication,
                 on_check_interactions=check_interactions,
                 on_upload_prescription=upload_prescription,
+                on_capture_prescription=capture_prescription,
                 on_analyze_confirmed_prescription=analyze_confirmed_prescription,
                 on_confirm_identity_selection=confirm_identity_selection,
                 on_identity_selection_change=update_identity_selection,
@@ -1233,38 +1183,13 @@ def build_mobile_app(page: ft.Page) -> None:
         else:
             view = about_page()
 
-        top_badges: list[ft.Control] = [
-            build_mode_badge(
-                state["online"],
-                state["last_mode"] == "cache",
-            )
-        ]
-        if not has_gemini_key():
-            top_badges.append(
-                ft.Container(
-                    content=ft.Text(
-                        "Explications Gemini désactivées",
-                        size=12,
-                        weight=ft.FontWeight.W_600,
-                        color="#805B00",
-                    ),
-                    bgcolor="#FFF4D6",
-                    border_radius=999,
-                    padding=ft.Padding(left=10, top=6, right=10, bottom=6),
-                )
-            )
-
+        status_bar_container.content = build_status_indicators(state["health"])
         view = ft.Column(
             controls=[
                 ft.Container(
                     content=ft.Column(
                         controls=[
-                            ft.Row(
-                                controls=top_badges,
-                                spacing=8,
-                                wrap=True,
-                            ),
-                            build_status_indicators(state["health"]),
+                            status_bar_container,
                             build_mode_selector(
                                 state["selected_mode"],
                                 select_mode,
@@ -1273,9 +1198,13 @@ def build_mobile_app(page: ft.Page) -> None:
                         ],
                         spacing=8,
                     ),
-                    padding=ft.Padding(left=16, top=10, right=16, bottom=0),
+                    padding=ft.Padding(left=14, top=8, right=14, bottom=0),
                 ),
-                view,
+                ft.Container(
+                    content=view,
+                    padding=ft.Padding(left=14, top=0, right=14, bottom=0),
+                    expand=True,
+                ),
                 build_legal_notice(),
             ],
             spacing=8,
@@ -1302,6 +1231,5 @@ def build_mobile_app(page: ft.Page) -> None:
     except RuntimeError:
         pass
     else:
-        asyncio.create_task(load_stored_api_key())
         asyncio.create_task(refresh_network_status())
         asyncio.create_task(network_monitor())

@@ -1,0 +1,15 @@
+pyproject.toml
+src/flet_mlkit_ocr/__init__.py
+src/flet_mlkit_ocr/flet-extension.toml
+src/flet_mlkit_ocr.egg-info/PKG-INFO
+src/flet_mlkit_ocr.egg-info/SOURCES.txt
+src/flet_mlkit_ocr.egg-info/dependency_links.txt
+src/flet_mlkit_ocr.egg-info/requires.txt
+src/flet_mlkit_ocr.egg-info/top_level.txt
+src/flutter/flet_mlkit_ocr/pubspec.yaml
+src/flutter/flet_mlkit_ocr/android/build.gradle
+src/flutter/flet_mlkit_ocr/android/src/main/AndroidManifest.xml
+src/flutter/flet_mlkit_ocr/android/src/main/kotlin/com/genhacks/medclash/mlkit/FletMlkitOcrPlugin.kt
+src/flutter/flet_mlkit_ocr/android/src/main/res/xml/medclash_file_paths.xml
+src/flutter/flet_mlkit_ocr/lib/flet_mlkit_ocr.dart
+src/flutter/flet_mlkit_ocr/lib/src/extension.dart

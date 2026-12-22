@@ -21,6 +21,10 @@ dependencies = [
 org = "com.genhacks.medclash"
 product = "MedClash"
 
+[tool.flet.android]
+permissions = { "android.permission.CAMERA" = true, "android.permission.INTERNET" = true }
+features = { "android.hardware.camera" = false, "android.hardware.camera.any" = false }
+
 [tool.flet.app]
 path = "."
 exclude = [
@@ -29,6 +33,11 @@ exclude = [
     ".venv",
     ".git",
     ".pytest_cache",
+    "backend",
+    "data/medclash_cache.db",
+    "data/raw",
+    "docker-compose.yml",
+    "logs",
     "tests",
     "**/__pycache__",
 ]

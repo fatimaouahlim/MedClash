@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from models.analysis_models import InteractionItem
+from models.analysis_models import HybridInteraction, InteractionItem
 from services.hybrid_engine import (
     HybridAnalysisResult,
     HybridEngine,
@@ -373,3 +373,121 @@ def test_explicit_fallback_marks_local_mode_transparently(tmp_path: Path) -> Non
     assert res.fallback_notice is not None
     assert "Local" in res.fallback_notice
     assert len(res.interactions) >= 1
+
+
+def test_common_contract_populated_for_local_and_cloud(tmp_path: Path) -> None:
+    """Both LOCAL and CLOUD produce standardized HybridInteraction and common result fields."""
+    db_path = _create_local_test_db(tmp_path / "local.db")
+    cloud_mock = MagicMock()
+    cloud_mock.normalize_drug.side_effect = [
+        Drug(raw_name="Coumadine", ingredient="warfarin", rxcui="11289", source="rxnorm"),
+        Drug(raw_name="Advil", ingredient="ibuprofen", rxcui="5640", source="rxnorm"),
+    ]
+    cloud_inter = Interaction(
+        item_a="warfarin",
+        item_b="ibuprofen",
+        kind="drug_drug",
+        severity="RED",
+        title="Warfarine + Ibuprofène",
+        explanation_fr="Risque hémorragique majeur.",
+        pharmacist_questions=["Éviter cette association ?"],
+        source="openfda",
+        original_excerpt="Concurrent use increases bleeding risk.",
+        evidence=[{"source": "openfda", "section": "drug_interactions", "excerpt": "Concurrent use increases bleeding risk."}],
+    )
+    cloud_mock.check_interactions.return_value = [cloud_inter]
+    cloud_mock.explain.return_value = [cloud_inter]
+
+    engine = HybridEngine(
+        local_engine=LocalInteractionEngine(db_path=db_path),
+        cloud_engine=cloud_mock,
+        network_checker=_make_network_checker(online=True),
+        local_db_path=db_path,
+    )
+
+    local_res = engine.analyze(["Coumadine", "Advil"], mode="LOCAL")
+    assert local_res.success is True
+    assert local_res.engine_used == "LOCAL"
+    assert local_res.medications == ["warfarin", "ibuprofen"]
+    assert local_res.overall_severity == "RED"
+    assert local_res.error is None
+    assert local_res.analysis_timestamp
+    assert "Base locale DDInter 2.0 (Offline)" in local_res.sources
+    assert len(local_res.standardized_interactions) == 1
+    std_local = local_res.standardized_interactions[0]
+    assert isinstance(std_local, HybridInteraction)
+    assert std_local.engine == "LOCAL"
+    assert std_local.drug_a == "Warfarin"
+    assert std_local.drug_b == "Ibuprofen"
+    assert std_local.severity == "RED"
+    assert std_local.mechanism is not None
+    assert std_local.confidence is None
+    local_dict = local_res.to_dict()
+    assert local_dict["engine_used"] == "LOCAL"
+    assert local_dict["overall_severity"] == "RED"
+    assert len(local_dict["interactions"]) == 1
+
+    cloud_res = engine.analyze(["Coumadine", "Advil"], mode="CLOUD")
+    assert cloud_res.success is True
+    assert cloud_res.engine_used == "CLOUD"
+    assert cloud_res.medications == ["warfarin", "ibuprofen"]
+    assert cloud_res.overall_severity == "RED"
+    assert cloud_res.error is None
+    assert cloud_res.sources == ["openfda"]
+    assert len(cloud_res.standardized_interactions) == 1
+    std_cloud = cloud_res.standardized_interactions[0]
+    assert isinstance(std_cloud, HybridInteraction)
+    assert std_cloud.engine == "CLOUD"
+    assert std_cloud.drug_a == "warfarin"
+    assert std_cloud.drug_b == "ibuprofen"
+    assert std_cloud.original_excerpt == "Concurrent use increases bleeding risk."
+    assert len(std_cloud.evidence) == 1
+    assert std_cloud.confidence is None
+    assert cloud_res.to_json()
+
+
+def test_empty_interactions_has_unknown_overall_severity(tmp_path: Path) -> None:
+    """No documented interactions must yield overall_severity='UNKNOWN', never 'GREEN'."""
+    db_path = _create_local_test_db(tmp_path / "local.db")
+    engine = HybridEngine(
+        local_engine=LocalInteractionEngine(db_path=db_path),
+        cloud_engine=MagicMock(),
+        network_checker=_make_network_checker(online=False),
+        local_db_path=db_path,
+    )
+    res = engine.analyze(["Advil"], mode="LOCAL")
+    assert res.success is True
+    assert res.standardized_interactions == []
+    assert res.overall_severity == "UNKNOWN"
+
+
+def test_hybrid_interaction_roundtrip_and_cloud_error_does_not_call_local() -> None:
+    """HybridInteraction serializes cleanly and Cloud errors never invoke Local."""
+    item = HybridInteraction(
+        drug_a="warfarin",
+        drug_b="aspirin",
+        severity="RED",
+        description="Risque hémorragique.",
+        mechanism="Effet antiagrégant + anticoagulant.",
+        recommendation="Demander un avis médical.",
+        source="openfda",
+        evidence=[{"source": "openfda", "excerpt": "Bleeding risk"}],
+        confidence=None,
+        engine="CLOUD",
+    )
+    restored = HybridInteraction.from_dict(item.to_dict())
+    assert restored == item
+
+    local_mock = MagicMock(spec=LocalInteractionEngine)
+    cloud_mock = MagicMock()
+    cloud_mock.normalize_drug.side_effect = RuntimeError("API down")
+    engine = HybridEngine(
+        local_engine=local_mock,
+        cloud_engine=cloud_mock,
+        network_checker=_make_network_checker(online=True),
+    )
+    err_res = engine.analyze(["Warfarine", "Aspirine"], mode="CLOUD")
+    assert err_res.success is False
+    assert err_res.overall_severity == "UNKNOWN"
+    assert err_res.error is not None
+    local_mock.analyze.assert_not_called()

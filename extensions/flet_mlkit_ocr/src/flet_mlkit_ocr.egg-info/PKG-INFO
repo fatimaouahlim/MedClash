@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: flet-mlkit-ocr
+Version: 0.1.0
+Summary: Flet 1.1.4 Android native extension for offline Google ML Kit Text Recognition (bundled model).
+Requires-Python: >=3.11
+Requires-Dist: flet>=1.0.0

@@ -8,6 +8,7 @@ from typing import Any, Literal, TypeAlias
 
 SourceType: TypeAlias = Literal["manual", "prescription_scan", "box_scan"]
 SeverityLevel: TypeAlias = Literal["RED", "YELLOW", "GREEN"]
+HybridSeverity: TypeAlias = Literal["RED", "YELLOW", "GREEN", "UNKNOWN"]
 AnalysisMode: TypeAlias = Literal["LOCAL", "CLOUD"]
 
 VALID_SOURCE_TYPES: tuple[SourceType, ...] = (
@@ -16,6 +17,7 @@ VALID_SOURCE_TYPES: tuple[SourceType, ...] = (
     "box_scan",
 )
 VALID_SEVERITIES: tuple[SeverityLevel, ...] = ("RED", "YELLOW", "GREEN")
+VALID_HYBRID_SEVERITIES: tuple[HybridSeverity, ...] = ("RED", "YELLOW", "GREEN", "UNKNOWN")
 VALID_ANALYSIS_MODES: tuple[AnalysisMode, ...] = ("LOCAL", "CLOUD")
 
 COMMON_FOOD_HABITS: tuple[str, ...] = (
@@ -219,3 +221,141 @@ EXAMPLE_PAYLOAD_JSON: str = json.dumps(
     ensure_ascii=False,
     indent=2,
 )
+
+
+def _split_pair_label(pair: str) -> tuple[str, str]:
+    """Split a human-readable ``'A + B'`` pair into ``(drug_a, drug_b)``."""
+    parts = [part.strip() for part in str(pair).split("+", 1)]
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return str(pair).strip(), ""
+
+
+@dataclass(slots=True)
+class HybridInteraction:
+    """Common interaction contract shared by LOCAL and CLOUD engines.
+
+    Optional fields remain ``None`` (or empty) when not provided by the source;
+    no missing clinical data is ever invented.
+    """
+
+    drug_a: str
+    drug_b: str
+    severity: HybridSeverity
+    description: str
+    mechanism: str | None = None
+    recommendation: str | None = None
+    source: str = ""
+    evidence: list[dict[str, Any]] = field(default_factory=list)
+    confidence: float | None = None
+    engine: AnalysisMode = "LOCAL"
+    kind: Literal["drug_drug", "drug_food"] = "drug_drug"
+    title: str | None = None
+    pharmacist_questions: list[str] = field(default_factory=list)
+    original_excerpt: str | None = None
+    degraded: bool = False
+
+    def __post_init__(self) -> None:
+        if self.severity not in VALID_HYBRID_SEVERITIES:
+            raise ValueError(
+                f"Invalid hybrid severity {self.severity!r}. "
+                f"Expected one of {VALID_HYBRID_SEVERITIES}."
+            )
+        if self.engine not in VALID_ANALYSIS_MODES:
+            raise ValueError(
+                f"Invalid engine {self.engine!r}. "
+                f"Expected one of {VALID_ANALYSIS_MODES}."
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the standardized interaction to a JSON-compatible dictionary."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> HybridInteraction:
+        """Deserialize a ``HybridInteraction`` from a dictionary."""
+        return cls(
+            drug_a=str(data.get("drug_a", "")),
+            drug_b=str(data.get("drug_b", "")),
+            severity=data.get("severity", "UNKNOWN"),
+            description=str(data.get("description", "")),
+            mechanism=data.get("mechanism"),
+            recommendation=data.get("recommendation"),
+            source=str(data.get("source", "")),
+            evidence=[dict(ev) for ev in (data.get("evidence") or []) if isinstance(ev, dict)],
+            confidence=data.get("confidence"),
+            engine=data.get("engine", "LOCAL"),
+            kind=data.get("kind", "drug_drug"),
+            title=data.get("title"),
+            pharmacist_questions=[str(q) for q in (data.get("pharmacist_questions") or [])],
+            original_excerpt=data.get("original_excerpt"),
+            degraded=bool(data.get("degraded", False)),
+        )
+
+    @classmethod
+    def from_local_item(cls, item: InteractionItem) -> HybridInteraction:
+        """Convert a local ``InteractionItem`` into a ``HybridInteraction``."""
+        drug_a, drug_b = _split_pair_label(item.pair)
+        evidence: list[dict[str, Any]] = []
+        if item.openfda_excerpt:
+            evidence.append(
+                {
+                    "source": "openfda_cache",
+                    "section": "drug_interactions",
+                    "excerpt": item.openfda_excerpt,
+                }
+            )
+        questions = [item.pharmacist_question] if item.pharmacist_question else []
+        return cls(
+            drug_a=drug_a,
+            drug_b=drug_b,
+            severity=item.severity,
+            description=item.summary,
+            mechanism=item.mechanism or None,
+            recommendation=item.pharmacist_question or None,
+            source=item.source,
+            evidence=evidence,
+            confidence=None,
+            engine="LOCAL",
+            kind="drug_food" if "aliment" in (item.mechanism or "").lower() else "drug_drug",
+            title=item.pair,
+            pharmacist_questions=questions,
+            original_excerpt=item.openfda_excerpt or None,
+            degraded=False,
+        )
+
+    @classmethod
+    def from_cloud_interaction(cls, item: Any) -> HybridInteraction:
+        """Convert a Cloud ``Interaction`` object into a ``HybridInteraction``."""
+        questions = [str(q) for q in (getattr(item, "pharmacist_questions", None) or [])]
+        evidence = [
+            dict(ev)
+            for ev in (getattr(item, "evidence", None) or [])
+            if isinstance(ev, dict)
+        ]
+        original_excerpt = getattr(item, "original_excerpt", None)
+        if original_excerpt and not evidence:
+            evidence.append(
+                {
+                    "source": getattr(item, "source", "") or "openfda",
+                    "section": "label_excerpt",
+                    "excerpt": original_excerpt,
+                }
+            )
+        return cls(
+            drug_a=str(getattr(item, "item_a", "")),
+            drug_b=str(getattr(item, "item_b", "")),
+            severity=getattr(item, "severity", "UNKNOWN"),
+            description=str(getattr(item, "explanation_fr", "")),
+            mechanism=None,
+            recommendation=questions[0] if questions else None,
+            source=str(getattr(item, "source", "")),
+            evidence=evidence,
+            confidence=None,
+            engine="CLOUD",
+            kind=getattr(item, "kind", "drug_drug"),
+            title=str(getattr(item, "title", "")) or None,
+            pharmacist_questions=questions,
+            original_excerpt=original_excerpt,
+            degraded=bool(getattr(item, "degraded", False)),
+        )

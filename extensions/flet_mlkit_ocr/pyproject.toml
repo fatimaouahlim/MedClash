@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flet-mlkit-ocr"
+version = "0.1.0"
+description = "Flet 1.1.4 Android native extension for offline Google ML Kit Text Recognition (bundled model)."
+requires-python = ">=3.11"
+dependencies = [
+    "flet>=1.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+flet_mlkit_ocr = ["flet-extension.toml"]
+
+[tool.setuptools.data-files]
+"flutter/flet_mlkit_ocr" = [
+    "src/flutter/flet_mlkit_ocr/pubspec.yaml",
+    "src/flutter/flet_mlkit_ocr/lib/flet_mlkit_ocr.dart",
+    "src/flutter/flet_mlkit_ocr/lib/src/extension.dart",
+    "src/flutter/flet_mlkit_ocr/android/build.gradle",
+    "src/flutter/flet_mlkit_ocr/android/src/main/AndroidManifest.xml",
+    "src/flutter/flet_mlkit_ocr/android/src/main/res/xml/medclash_file_paths.xml",
+    "src/flutter/flet_mlkit_ocr/android/src/main/kotlin/com/genhacks/medclash/mlkit/FletMlkitOcrPlugin.kt",
+]
