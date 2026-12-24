@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 TOKEN_PATTERN = re.compile(r"[a-zàâäéèêëîïôöùûüç0-9-]+", re.IGNORECASE)
 DOSAGE_PATTERN = re.compile(r"^\d+(?:[.,]\d+)?(?:mg|g|ml|mcg|µg|ui|%)?$", re.IGNORECASE)
+INLINE_DOSAGE_RE = re.compile(r"\b(\d+(?:[.,]\d+)?\s*(?:mg|g|ml|mcg|µg|ui|%))\b", re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -125,10 +126,7 @@ def match_ocr_text_to_local_medications(
     source: str = "local_sqlite",
     cutoff: float = 0.82,
 ) -> list[OCRMedicationCandidate]:
-    """Match OCR text lines against local SQLite vocabulary (pure Python stdlib).
-
-    Safe on Android: does not import ``numpy``, ``easyocr``, or ``torch``.
-    """
+    """Extract at most one primary medication candidate from one image."""
     if not lines:
         return []
 
@@ -138,41 +136,79 @@ def match_ocr_text_to_local_medications(
             vocab = _load_local_vocabulary(db_path=db_path, db_manager=db_manager)
         except (LocalDatabaseError, FileNotFoundError, sqlite3.Error, OSError) as exc:
             logger.warning("Unable to load local OCR vocabulary: %s", exc)
-            return []
+            vocab = {}
 
-    if not vocab:
-        return []
+    vocab = vocab or {}
+    raw_text = "\n".join(str(line).strip() for line in lines if str(line).strip())
+    normalized = raw_text.lower()
+    dosage_match = INLINE_DOSAGE_RE.search(raw_text)
+    dosage = dosage_match.group(1).strip() if dosage_match else None
+    if dosage:
+        dosage = re.sub(
+            r"^(\d+(?:[.,]\d+)?)\s*(mg|g|ml|mcg|µg|ui|%)$",
+            r"\1 \2",
+            dosage,
+            flags=re.IGNORECASE,
+        )
 
+    stop_words = {
+        "tablet", "tablets", "tab", "tabs", "capsule", "capsules", "oral",
+        "administration", "expiry", "expiration", "date", "batch", "number", "manufacturer",
+        "for", "use", "with", "without", "boite", "boîte", "notice", "patient",
+        "prescription", "solution", "comprimé", "comprime", "comprimés",
+    }
+
+    known_matches: list[tuple[int, int, str, str]] = []
+    for alias, generic in vocab.items():
+        alias = alias.strip().casefold()
+        if alias:
+            position = normalized.find(alias)
+            if position >= 0:
+                known_matches.append((position, -len(alias), generic, alias))
+    if known_matches:
+        position, _, generic, alias = min(known_matches, key=lambda item: (item[0], item[1]))
+        display_name = generic
+        if generic.casefold() == alias:
+            display_name = raw_text[position:position + len(alias)].strip() or generic
+        return [OCRMedicationCandidate(display_name, dosage, raw_text, 1.0, source)]
+
+    # Fuzzy fallback: scan text phrases but keep only the earliest primary match.
     vocab_keys = list(vocab.keys())
-    candidates = _generate_candidate_phrases(lines)
+    fuzzy_matches: list[tuple[int, str, float]] = []
+    position = 0
+    for line in lines:
+        tokens = TOKEN_PATTERN.findall(line)
+        for idx, token in enumerate(tokens):
+            if token.casefold() in stop_words or DOSAGE_PATTERN.match(token):
+                continue
+            for size in (3, 2, 1):
+                candidate = " ".join(tokens[idx:idx + size]).lower()
+                if len(candidate) < 4:
+                    continue
+                close = difflib.get_close_matches(candidate, vocab_keys, n=1, cutoff=cutoff)
+                if close:
+                    confidence = round(difflib.SequenceMatcher(None, candidate, close[0]).ratio(), 2)
+                    fuzzy_matches.append((position + idx, vocab[close[0]], confidence))
+                    break
+        position += len(tokens)
+    if fuzzy_matches:
+        _, generic, confidence = min(fuzzy_matches, key=lambda item: item[0])
+        return [OCRMedicationCandidate(generic, dosage, raw_text, confidence, source)]
 
-    results: list[OCRMedicationCandidate] = []
-    seen: set[str] = set()
+    for line in lines:
+        for token in TOKEN_PATTERN.findall(line):
+            clean = token.strip()
+            lower = clean.casefold()
+            if (
+                len(clean) < 3
+                or lower in stop_words
+                or clean.isdigit()
+                or DOSAGE_PATTERN.match(clean)
+            ):
+                continue
+            return [OCRMedicationCandidate(clean, dosage, raw_text, None, f"{source}_unresolved")]
 
-    for candidate in candidates:
-        matched_generic: str | None = None
-        confidence: float | None = None
-        if candidate in vocab:
-            matched_generic = vocab[candidate]
-            confidence = 1.0
-        elif len(candidate) >= 4:
-            close = difflib.get_close_matches(candidate, vocab_keys, n=1, cutoff=cutoff)
-            if close:
-                matched_generic = vocab[close[0]]
-                confidence = round(difflib.SequenceMatcher(None, candidate, close[0]).ratio(), 2)
-
-        if matched_generic and matched_generic not in seen:
-            seen.add(matched_generic)
-            results.append(
-                OCRMedicationCandidate(
-                    name=matched_generic,
-                    dosage=None,
-                    raw_text=candidate,
-                    confidence=confidence,
-                    source=source,
-                )
-            )
-    return results
+    return [OCRMedicationCandidate("", dosage, raw_text, None, f"{source}_unresolved")]
 
 
 class OCRProvider(ABC):
@@ -270,7 +306,8 @@ class AndroidMLKitOCRProvider(OCRProvider):
                 )
 
             path_str = str(image_path)
-            if not path_str or not Path(path_str).is_file():
+            is_android_uri = path_str.startswith(("content://", "file://"))
+            if not path_str or (not is_android_uri and not Path(path_str).is_file()):
                 return OCRResult(
                     ok=False,
                     provider=self.name,
@@ -324,6 +361,43 @@ class AndroidMLKitOCRProvider(OCRProvider):
                 ok=True,
                 provider=self.name,
                 raw_text=raw_text,
+                medications=candidates,
+                requires_confirmation=True,
+            )
+        finally:
+            if cleanup_temp:
+                _cleanup_temp_file(image_path)
+
+    def build_result_from_text(
+        self,
+        raw_text: str,
+        *,
+        image_path: str | Path | None = None,
+        cleanup_temp: bool = False,
+    ) -> OCRResult:
+        """Build an ``OCRResult`` from text returned by the async native ML Kit service."""
+        try:
+            cleaned = str(raw_text or "").strip()
+            lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+            if not lines:
+                return OCRResult(
+                    ok=True,
+                    provider=self.name,
+                    raw_text="",
+                    medications=[],
+                    error_code="NO_TEXT",
+                    error_message="Aucun texte lisible détecté sur cette image.",
+                )
+            candidates = match_ocr_text_to_local_medications(
+                lines,
+                db_path=self._db_path,
+                db_manager=self._db_manager,
+                source=self.name,
+            )
+            return OCRResult(
+                ok=True,
+                provider=self.name,
+                raw_text=cleaned,
                 medications=candidates,
                 requires_confirmation=True,
             )
@@ -419,6 +493,43 @@ class DesktopOCRProvider(OCRProvider):
             if cleanup_temp:
                 _cleanup_temp_file(image_path)
 
+    def build_result_from_text(
+        self,
+        raw_text: str,
+        *,
+        image_path: str | Path | None = None,
+        cleanup_temp: bool = False,
+    ) -> OCRResult:
+        """Build an ``OCRResult`` from text returned by the async native ML Kit service."""
+        try:
+            cleaned = str(raw_text or "").strip()
+            lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+            if not lines:
+                return OCRResult(
+                    ok=True,
+                    provider=self.name,
+                    raw_text="",
+                    medications=[],
+                    error_code="NO_TEXT",
+                    error_message="Aucun texte lisible détecté sur cette image.",
+                )
+            candidates = match_ocr_text_to_local_medications(
+                lines,
+                db_path=self._db_path,
+                db_manager=self._db_manager,
+                source=self.name,
+            )
+            return OCRResult(
+                ok=True,
+                provider=self.name,
+                raw_text=cleaned,
+                medications=candidates,
+                requires_confirmation=True,
+            )
+        finally:
+            if cleanup_temp:
+                _cleanup_temp_file(image_path)
+
 
 def is_android_platform(page: Any | None = None) -> bool:
     """Return True when running on Android via Flet."""
@@ -429,6 +540,20 @@ def is_android_platform(page: Any | None = None) -> bool:
         if platform is not None and str(platform).lower().endswith("android"):
             return True
     return False
+
+
+def create_android_mlkit_service() -> Any | None:
+    """Instantiate the native ``MLKitOCRService`` Flet control when installed."""
+    try:
+        from flet_mlkit_ocr import MLKitOCRService
+    except ImportError:
+        logger.info("flet_mlkit_ocr native extension is not installed in this runtime.")
+        return None
+    try:
+        return MLKitOCRService()
+    except Exception as exc:
+        logger.warning("Failed to instantiate MLKitOCRService: %s", exc)
+        return None
 
 
 def get_ocr_provider(

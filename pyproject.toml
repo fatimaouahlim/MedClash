@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "flet==1.1.4",
+    "flet-mlkit-ocr @ file:///C:/Users/HP/MedClash/extensions/flet_mlkit_ocr",
     "google-genai==3.9.0",
     "httpx==0.29.0",
     "pillow==13.0.0",
@@ -17,13 +18,36 @@ dependencies = [
     "requests==2.34.2",
 ]
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "backend*",
+    "models*",
+    "services*",
+    "ui*",
+]
+exclude = [
+    "data*",
+    "logs*",
+    "tests*",
+    "test*",
+    "build*",
+    "extensions*",
+    "scripts*",
+]
+
 [tool.flet]
 org = "com.genhacks.medclash"
 product = "MedClash"
+permissions = ["camera"]
 
-[tool.flet.android]
-permissions = { "android.permission.CAMERA" = true, "android.permission.INTERNET" = true }
-features = { "android.hardware.camera" = false, "android.hardware.camera.any" = false }
+[tool.flet.android.permission]
+"android.permission.CAMERA" = true
+"android.permission.INTERNET" = true
+
+[tool.flet.android.feature]
+"android.hardware.camera" = false
+"android.hardware.camera.any" = false
 
 [tool.flet.app]
 path = "."

@@ -1,5 +1,5 @@
 # Flet 1.1.4 extension build settings (only allowed keys per extension_settings.py)
 [android]
-gradle_dependencies = [
-    "com.google.mlkit:text-recognition:16.0.1",
-]
+gradle_dependencies = """
+implementation("com.google.mlkit:text-recognition:16.0.1")
+"""

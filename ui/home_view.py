@@ -38,6 +38,11 @@ def build_home_view(
     on_identity_selection_change: Callable[[int, str], None],
     message_control: Callable[[], ft.Control],
     candidate_label: Callable[[Mapping[str, Any]], str],
+    on_remove_ocr_confirmation: Callable[[int], None] | None = None,
+    on_add_ocr_medication: Callable[..., Any] | None = None,
+    header_extra: ft.Control | None = None,
+    mode_control: ft.Control | None = None,
+    on_toggle_add_options: Callable[..., Any] | None = None,
 ) -> ft.Control:
     """Build the compact, mobile-first French home screen."""
     del food_checks  # Food selection is intentionally hidden from the mobile home UI.
@@ -86,8 +91,12 @@ def build_home_view(
     )
     state["_analyze_button"] = analyze_button
 
-    controls: list[ft.Control] = [
-        _header(),
+    controls: list[ft.Control] = [_header()]
+    if header_extra is not None:
+        controls.append(header_extra)
+    if mode_control is not None:
+        controls.append(mode_control)
+    controls.append(
         _medications_card(
             medication_input=medication_input,
             medication_fields=medication_fields,
@@ -95,15 +104,13 @@ def build_home_view(
             busy=bool(state["busy"]),
             on_add_medication=on_add_medication,
             on_remove_medication=on_remove_medication,
-        ),
-        analyze_button,
-        _prescription_import_section(
-            busy=bool(state["busy"]),
+            on_toggle_add_options=on_toggle_add_options,
+            show_add_options=bool(state.get("show_add_options")),
             on_upload_prescription=on_upload_prescription,
             on_capture_prescription=on_capture_prescription,
-        ),
-        message_control(),
-    ]
+        )
+    )
+    controls.extend([analyze_button, message_control()])
 
     confirmation_items = state.get("ocr_confirmations") or []
     if confirmation_items:
@@ -123,7 +130,7 @@ def build_home_view(
                 ),
             ]
         )
-        for item in confirmation_items:
+        for index, item in enumerate(confirmation_items):
             controls.append(
                 ft.Container(
                     content=ft.Column(
@@ -132,6 +139,15 @@ def build_home_view(
                             item["dosage"],
                             item["identity_confirmed"],
                             item["dosage_confirmed"],
+                            ft.TextButton(
+                                content="Supprimer cette entrée",
+                                icon=ft.Icons.DELETE_OUTLINE,
+                                on_click=(
+                                    (lambda _, i=index: on_remove_ocr_confirmation(i))
+                                    if on_remove_ocr_confirmation is not None
+                                    else None
+                                ),
+                            ),
                         ],
                         spacing=6,
                     ),
@@ -139,6 +155,16 @@ def build_home_view(
                     border=ft.Border.all(1, _BORDER),
                     border_radius=12,
                     padding=12,
+                )
+            )
+        if on_add_ocr_medication is not None:
+            controls.append(
+                ft.OutlinedButton(
+                    content="Ajouter un médicament",
+                    icon=ft.Icons.ADD_A_PHOTO_OUTLINED,
+                    on_click=on_add_ocr_medication,
+                    disabled=bool(state["busy"]),
+                    expand=True,
                 )
             )
         controls.append(
@@ -229,6 +255,10 @@ def _medications_card(
     busy: bool,
     on_add_medication: Callable[..., Any],
     on_remove_medication: Callable[[int], None],
+    on_toggle_add_options: Callable[..., Any] | None = None,
+    show_add_options: bool = False,
+    on_upload_prescription: Callable[..., Any] | None = None,
+    on_capture_prescription: Callable[..., Any] | None = None,
 ) -> ft.Control:
     """Build the clean medication entry card with tag chips."""
     card_controls: list[ft.Control] = [
@@ -238,12 +268,70 @@ def _medications_card(
             weight=ft.FontWeight.W_700,
             color=_TEXT,
         ),
-        ft.Text(
-            "Ajoutez les médicaments que vous souhaitez vérifier.",
-            size=13,
-            color=_MUTED,
-        ),
+        ft.Text(f"{len(medications)} médicament(s)", size=12, color=_MUTED),
     ]
+
+    if medications:
+        chips: list[ft.Control] = []
+        for idx, med_name in enumerate(medications):
+            chips.append(
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Text(med_name, size=13, weight=ft.FontWeight.W_600, color=_BLUE_DARK, expand=True),
+                            ft.IconButton(
+                                icon=ft.Icons.CLOSE,
+                                icon_size=16,
+                                icon_color=_MUTED,
+                                tooltip=f"Supprimer {med_name}",
+                                on_click=lambda _, item_index=idx: on_remove_medication(item_index),
+                                disabled=busy,
+                            ),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    bgcolor="#F8FAFC",
+                    border_radius=10,
+                    padding=ft.Padding(left=10, top=4, right=4, bottom=4),
+                )
+            )
+        card_controls.append(ft.Column(controls=chips, spacing=6))
+    else:
+        card_controls.append(ft.Text("Aucun médicament ajouté.", size=13, color=_MUTED))
+
+    card_controls.append(
+        ft.Button(
+            content="Ajouter un médicament",
+            icon=ft.Icons.ADD,
+            bgcolor=_BLUE,
+            color="#FFFFFF",
+            height=48,
+            on_click=on_toggle_add_options,
+            disabled=busy,
+            expand=True,
+        )
+    )
+
+    option_buttons: list[ft.Control] = []
+    if on_capture_prescription is not None:
+        option_buttons.append(
+            ft.OutlinedButton(
+                content="Prendre une photo",
+                icon=ft.Icons.CAMERA_ALT_OUTLINED,
+                on_click=on_capture_prescription,
+                expand=True,
+            )
+        )
+    if on_upload_prescription is not None:
+        option_buttons.append(
+            ft.OutlinedButton(
+                content="Importer une ordonnance",
+                icon=ft.Icons.DOCUMENT_SCANNER_OUTLINED,
+                on_click=on_upload_prescription,
+                expand=True,
+            )
+        )
+    card_controls.append(ft.Column(controls=option_buttons, spacing=6))
 
     if medication_input is not None:
         card_controls.append(
@@ -280,49 +368,9 @@ def _medications_card(
                 ft.Row(controls=row_controls, vertical_alignment=ft.CrossAxisAlignment.CENTER)
             )
 
-    if medications:
-        chips: list[ft.Control] = []
-        for idx, med_name in enumerate(medications):
-            chips.append(
-                ft.Container(
-                    content=ft.Row(
-                        controls=[
-                            ft.Text(
-                                med_name,
-                                size=13,
-                                weight=ft.FontWeight.W_600,
-                                color=_BLUE_DARK,
-                            ),
-                            ft.IconButton(
-                                icon=ft.Icons.CLOSE,
-                                icon_size=16,
-                                icon_color=_BLUE_DARK,
-                                tooltip=f"Supprimer {med_name}",
-                                padding=0,
-                                width=24,
-                                height=24,
-                                disabled=busy,
-                                on_click=lambda _, item_index=idx: on_remove_medication(item_index),
-                            ),
-                        ],
-                        spacing=4,
-                        tight=True,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    ),
-                    bgcolor=_GREEN,
-                    border=ft.Border.all(1, "#BFE3D0"),
-                    border_radius=999,
-                    padding=ft.Padding(left=12, top=4, right=6, bottom=4),
-                )
-            )
-        card_controls.append(
-            ft.Row(controls=chips, wrap=True, spacing=8, run_spacing=8)
-        )
-
     return ft.Container(
         content=ft.Column(controls=card_controls, spacing=10, tight=True),
         bgcolor="#FFFFFF",
-        border=ft.Border.all(1, _BORDER),
         border_radius=14,
         padding=14,
     )

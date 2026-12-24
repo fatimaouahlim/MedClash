@@ -103,16 +103,21 @@ class FletMlkitOcrPlugin :
                     )
                     return
                 }
-                val file = File(imagePath)
-                if (!file.exists()) {
-                    result.success(
-                        mapOf(
-                            "ok" to false,
-                            "error_code" to "IMAGE_NOT_FOUND",
-                            "error_message" to "Image introuvable."
+                val uri: Uri = if (imagePath.startsWith("content://") || imagePath.startsWith("file://")) {
+                    Uri.parse(imagePath)
+                } else {
+                    val file = File(imagePath)
+                    if (!file.exists()) {
+                        result.success(
+                            mapOf(
+                                "ok" to false,
+                                "error_code" to "IMAGE_NOT_FOUND",
+                                "error_message" to "Image introuvable : $imagePath"
+                            )
                         )
-                    )
-                    return
+                        return
+                    }
+                    Uri.fromFile(file)
                 }
                 val act = activity
                 if (act == null) {
@@ -126,7 +131,7 @@ class FletMlkitOcrPlugin :
                     return
                 }
                 try {
-                    val image = InputImage.fromFilePath(act, Uri.fromFile(file))
+                    val image = InputImage.fromFilePath(act, uri)
                     recognizer.process(image)
                         .addOnSuccessListener { visionText ->
                             result.success(
@@ -150,7 +155,10 @@ class FletMlkitOcrPlugin :
                         mapOf(
                             "ok" to false,
                             "error_code" to "IMAGE_DECODE_ERROR",
-                            "error_message" to "Impossible de décoder l'image."
+                            "error_message" to (
+                                exc.localizedMessage
+                                    ?: "Impossible de décoder l'image."
+                            )
                         )
                     )
                 }
@@ -207,10 +215,14 @@ class FletMlkitOcrPlugin :
         cacheDir.mkdirs()
         val photoFile = File.createTempFile("scan_", ".jpg", cacheDir)
         pendingPhotoFile = photoFile
-        val authority = "${act.packageName}.medclash.fileprovider"
+        // Flet's application manifest owns the only FileProvider.  Its authority
+        // is applicationId.provider (for example com.genhacks.medclash.medclash.provider).
+        val authority = "${act.packageName}.provider"
         val photoUri: Uri = FileProvider.getUriForFile(act, authority, photoFile)
         intent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri)
-        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        intent.addFlags(
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
         try {
             act.startActivityForResult(intent, REQUEST_IMAGE_CAPTURE)
         } catch (exc: Exception) {
@@ -259,7 +271,12 @@ class FletMlkitOcrPlugin :
         pendingCameraResult = null
         val photoFile = pendingPhotoFile
         pendingPhotoFile = null
-        if (resultCode == Activity.RESULT_OK && photoFile != null && photoFile.exists()) {
+        if (
+            resultCode == Activity.RESULT_OK &&
+            photoFile != null &&
+            photoFile.exists() &&
+            photoFile.length() > 0
+        ) {
             cb.success(mapOf("ok" to true, "path" to photoFile.absolutePath))
         } else {
             photoFile?.delete()

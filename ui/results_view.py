@@ -105,8 +105,41 @@ def build_results_view(
             )
         )
 
-    content.append(_medications_section(medications))
-    content.append(_warnings_section(warnings, medications))
+    pairs = (
+        interaction_analysis.get("pairs", [])
+        if isinstance(interaction_analysis, Mapping)
+        and isinstance(interaction_analysis.get("pairs"), list)
+        else []
+    )
+    documented = [
+        pair for pair in pairs
+        if isinstance(pair, Mapping)
+        and _string(pair.get("status")) == "interaction_found"
+    ]
+    labels = [_copy_pair_label(pair)[0] for pair in documented]
+    severity = "Élevé" if "ROUGE" in labels else ("À vérifier" if documented else "Aucune interaction documentée")
+    content.append(
+        ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Text("Synthèse", size=18, weight=ft.FontWeight.W_700, color=_TEXT),
+                    ft.Row(
+                        controls=[
+                            _summary_metric(str(len(medications)), "médicaments"),
+                            _summary_metric(str(len(documented)), "interactions"),
+                            _summary_metric(severity, "niveau"),
+                        ],
+                        spacing=8,
+                        wrap=True,
+                    ),
+                ],
+                spacing=10,
+            ),
+            bgcolor=_SURFACE,
+            border_radius=14,
+            padding=14,
+        )
+    )
     content.append(
         _interaction_section(
             interaction_analysis,
@@ -128,15 +161,6 @@ def build_results_view(
                 "nécessairement toutes les interactions. L'absence "
                 "d'information ne signifie pas absence de risque.",
                 _INFO_BACKGROUND,
-            )
-        )
-
-    source_names = _source_names(source)
-    if source_names:
-        content.append(
-            _section_card(
-                "Sources utilisées",
-                [_body(", ".join(source_names))],
             )
         )
 
@@ -475,6 +499,25 @@ def _page_shell(content: list[ft.Control]) -> ft.Control:
         ),
         bgcolor=_BACKGROUND,
         padding=ft.Padding(left=16, top=20, right=16, bottom=24),
+        expand=True,
+    )
+
+
+def _summary_metric(value: str, label: str) -> ft.Control:
+    """Build one compact results summary metric."""
+    return ft.Container(
+        content=ft.Column(
+            controls=[
+                ft.Text(value, size=16, weight=ft.FontWeight.W_700, color=_TEXT),
+                ft.Text(label, size=11, color=_MUTED),
+            ],
+            spacing=1,
+            tight=True,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        bgcolor=_BACKGROUND,
+        border_radius=10,
+        padding=ft.Padding(left=10, top=8, right=10, bottom=8),
         expand=True,
     )
 

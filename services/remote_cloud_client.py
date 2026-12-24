@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from models.analysis_models import HybridInteraction
+from services.config import get_api_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -34,15 +35,41 @@ class RemoteCloudClient:
         timeout: float = DEFAULT_TIMEOUT,
         client: httpx.Client | None = None,
     ) -> None:
-        raw_url = base_url if base_url is not None else os.getenv("MEDCLASH_API_BASE_URL", "")
+        raw_url = base_url if base_url is not None else get_api_base_url()
         self.base_url = raw_url.strip().rstrip("/")
         self.timeout = float(timeout)
         self._client = client
 
+    def diagnose_url(self) -> tuple[str, str | None]:
+        """Validate ``base_url`` without exposing secrets.
+
+        Returns ``(code, message)`` where ``code`` is ``"ok"``, ``"missing"``,
+        ``"invalid_scheme"``, or ``"localhost_on_mobile"``.
+        """
+        if not self.base_url:
+            return (
+                "missing",
+                "URL du backend Cloud non configurée (MEDCLASH_API_BASE_URL).",
+            )
+        parsed = urlparse(self.base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return (
+                "invalid_scheme",
+                "URL du backend Cloud invalide (schéma http:// ou https:// requis).",
+            )
+        host = (parsed.hostname or "").lower()
+        if host in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+            return (
+                "localhost_on_mobile",
+                "URL locale inaccessible depuis un téléphone (localhost / 127.0.0.1).",
+            )
+        return ("ok", None)
+
     @property
     def is_configured(self) -> bool:
-        """Return True when a public backend URL is configured."""
-        return bool(self.base_url)
+        """Return True when a valid backend URL is configured."""
+        code, _ = self.diagnose_url()
+        return code in ("ok", "localhost_on_mobile")
 
     def _get_client(self) -> httpx.Client:
         if self._client is not None:
@@ -56,10 +83,12 @@ class RemoteCloudClient:
         *,
         json_payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if not self.base_url:
+        diag_code, diag_msg = self.diagnose_url()
+        if diag_code in ("missing", "invalid_scheme"):
+            logger.warning("Remote Cloud request blocked (%s) on %s", diag_code, path)
             raise RemoteCloudError(
                 "CLOUD_UNAVAILABLE",
-                "URL du backend Cloud non configurée (MEDCLASH_API_BASE_URL).",
+                diag_msg or "URL du backend Cloud non configurée.",
             )
 
         url = f"{self.base_url}{path}"
@@ -68,16 +97,22 @@ class RemoteCloudClient:
         try:
             response = client.request(method, url, json=json_payload)
         except httpx.TimeoutException as exc:
-            logger.warning("Remote Cloud timeout on %s: %s", path, exc)
+            logger.warning("Remote Cloud timeout on %s: %s", path, type(exc).__name__)
             raise RemoteCloudError(
                 "CLOUD_UNAVAILABLE",
                 "Le serveur Cloud met trop de temps à répondre (délai dépassé).",
             ) from exc
-        except httpx.RequestError as exc:
-            logger.warning("Remote Cloud network error on %s: %s", path, exc)
+        except httpx.ConnectError as exc:
+            logger.warning("Remote Cloud connect error on %s: %s", path, type(exc).__name__)
             raise RemoteCloudError(
                 "CLOUD_UNAVAILABLE",
-                "Impossible de joindre le serveur Cloud MedClash.",
+                "Connexion refusée ou DNS inaccessible pour le serveur Cloud MedClash.",
+            ) from exc
+        except httpx.RequestError as exc:
+            logger.warning("Remote Cloud network/TLS error on %s: %s", path, type(exc).__name__)
+            raise RemoteCloudError(
+                "CLOUD_UNAVAILABLE",
+                "Impossible de joindre le serveur Cloud MedClash (réseau ou TLS).",
             ) from exc
         finally:
             if close_after:

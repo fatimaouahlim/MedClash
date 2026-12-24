@@ -134,3 +134,65 @@ def test_remote_cloud_client_handles_http_errors_timeout_and_invalid_json(tmp_pa
     assert res_bad.success is False
     assert res_bad.error_code == "EMPTY_RESULT"
     local_mock.analyze.assert_not_called()
+
+
+def test_remote_cloud_client_url_diagnostics_and_offline_local() -> None:
+    """diagnose_url flags missing, invalid, and localhost URLs; LOCAL stays offline."""
+    missing = RemoteCloudClient(base_url="")
+    assert missing.diagnose_url()[0] == "missing"
+    assert missing.is_configured is False
+
+    invalid = RemoteCloudClient(base_url="not-a-url")
+    assert invalid.diagnose_url()[0] == "invalid_scheme"
+    assert invalid.is_configured is False
+
+    localhost = RemoteCloudClient(base_url="http://127.0.0.1:8000")
+    assert localhost.diagnose_url()[0] == "localhost_on_mobile"
+
+    valid = RemoteCloudClient(base_url="https://api.medclash.example.com")
+    assert valid.diagnose_url() == ("ok", None)
+    assert valid.is_configured is True
+
+    # Offline CLOUD fails cleanly without calling LOCAL
+    local_mock = MagicMock(spec=LocalInteractionEngine)
+    net_offline = MagicMock()
+    net_offline.is_online.return_value = False
+    offline_engine = HybridEngine(
+        local_engine=local_mock,
+        remote_cloud_client=valid,
+        network_checker=net_offline,
+    )
+    offline_cloud = offline_engine.analyze(["Aspirin", "Warfarin"], mode="CLOUD")
+    assert offline_cloud.success is False
+    assert offline_cloud.error_code == "OFFLINE"
+    local_mock.analyze.assert_not_called()
+
+    # LOCAL works offline without touching remote client or network
+    local_mock.analyze.return_value = {
+        "mode": "LOCAL",
+        "normalized_drugs": ["aspirin", "warfarin"],
+        "interactions": [],
+        "unknown_drugs": [],
+        "rxnorm_ids": {},
+    }
+    local_res = offline_engine.analyze(["Aspirin", "Warfarin"], mode="LOCAL")
+    assert local_res.success is True
+    assert local_res.engine_used == "LOCAL"
+    local_mock.analyze.assert_called_once()
+
+
+def test_default_api_base_url_points_to_render_and_allows_env_override(
+    monkeypatch,
+) -> None:
+    """RemoteCloudClient defaults to the public Render backend URL on Android."""
+    from services.config import DEFAULT_MEDCLASH_API_BASE_URL
+
+    monkeypatch.delenv("MEDCLASH_API_BASE_URL", raising=False)
+    default_client = RemoteCloudClient()
+    assert default_client.base_url == DEFAULT_MEDCLASH_API_BASE_URL == "https://medclash-api.onrender.com"
+    assert default_client.diagnose_url() == ("ok", None)
+    assert default_client.is_configured is True
+
+    monkeypatch.setenv("MEDCLASH_API_BASE_URL", "https://custom.medclash.example.com/")
+    override_client = RemoteCloudClient()
+    assert override_client.base_url == "https://custom.medclash.example.com"

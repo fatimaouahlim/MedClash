@@ -18,7 +18,7 @@ from models.analysis_models import (
     InteractionItem,
     VALID_ANALYSIS_MODES,
 )
-from services.cloud_engine import CloudEngine
+from services.config import is_android_runtime
 from services.local_database_manager import (
     DatabaseCorruptedError,
     IncompatibleSchemaVersionError,
@@ -233,27 +233,43 @@ class HybridEngine:
         self,
         *,
         local_engine: LocalInteractionEngine | None = None,
-        cloud_engine: CloudEngine | None = None,
+        cloud_engine: Any | None = None,
         remote_cloud_client: RemoteCloudClient | None = None,
         network_checker: NetworkChecker | None = None,
         local_db_path: str | Path | None = None,
+        use_remote_only: bool | None = None,
     ) -> None:
         self.local_db_path = local_db_path
         self.local_engine = local_engine or LocalInteractionEngine(db_path=local_db_path)
 
+        android_runtime = is_android_runtime()
+        remote_only = (
+            bool(use_remote_only)
+            if use_remote_only is not None
+            else (android_runtime or remote_cloud_client is not None)
+        )
+
         if remote_cloud_client is not None:
             self.remote_cloud_client: RemoteCloudClient | None = remote_cloud_client
-        elif cloud_engine is None and (os.getenv("MEDCLASH_API_BASE_URL") or "").strip():
+        elif cloud_engine is None and (
+            remote_only or (os.getenv("MEDCLASH_API_BASE_URL") or "").strip()
+        ):
             self.remote_cloud_client = RemoteCloudClient()
         else:
             self.remote_cloud_client = None
 
         if cloud_engine is not None:
-            self.cloud_engine = cloud_engine
+            self.cloud_engine: Any | None = cloud_engine
             self.network_checker = network_checker or getattr(
                 cloud_engine, "network_checker", NetworkChecker()
             )
+        elif remote_only:
+            # On Android / remote-backend mode, never initialize CloudEngine or Gemini locally.
+            self.network_checker = network_checker or NetworkChecker()
+            self.cloud_engine = None
         else:
+            from services.cloud_engine import CloudEngine
+
             self.network_checker = network_checker or NetworkChecker()
             self.cloud_engine = CloudEngine(
                 local_db_path=local_db_path,
@@ -471,6 +487,17 @@ class HybridEngine:
 
         if self.remote_cloud_client is not None and self.remote_cloud_client.is_configured:
             return self._analyze_via_remote_backend(cleaned_drugs, cleaned_foods)
+
+        if self.cloud_engine is None:
+            return HybridAnalysisResult(
+                mode="CLOUD",
+                ok=False,
+                error_code="CLOUD_UNAVAILABLE",
+                error_message=(
+                    "URL du backend Cloud non configurée (MEDCLASH_API_BASE_URL). "
+                    "Utilisez explicitement le mode Local pour analyser hors ligne."
+                ),
+            )
 
         try:
             normalized_objs: list[Drug] = [
@@ -700,6 +727,16 @@ class HybridEngine:
                 "local_db_available": local_db_available,
                 "services": {"backend": remote_health},
                 "error": None if remote_ok else remote_health.get("error", "Backend Cloud indisponible."),
+            }
+
+        if self.cloud_engine is None:
+            return {
+                "online": True,
+                "cloud_available": False,
+                "degraded": False,
+                "local_db_available": local_db_available,
+                "services": {},
+                "error": "URL du backend Cloud non configurée (MEDCLASH_API_BASE_URL).",
             }
 
         try:

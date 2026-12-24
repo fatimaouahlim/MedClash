@@ -16,14 +16,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 flet_mlkit_ocr = ["flet-extension.toml"]
-
-[tool.setuptools.data-files]
-"flutter/flet_mlkit_ocr" = [
-    "src/flutter/flet_mlkit_ocr/pubspec.yaml",
-    "src/flutter/flet_mlkit_ocr/lib/flet_mlkit_ocr.dart",
-    "src/flutter/flet_mlkit_ocr/lib/src/extension.dart",
-    "src/flutter/flet_mlkit_ocr/android/build.gradle",
-    "src/flutter/flet_mlkit_ocr/android/src/main/AndroidManifest.xml",
-    "src/flutter/flet_mlkit_ocr/android/src/main/res/xml/medclash_file_paths.xml",
-    "src/flutter/flet_mlkit_ocr/android/src/main/kotlin/com/genhacks/medclash/mlkit/FletMlkitOcrPlugin.kt",
-]
+"*" = ["*"]

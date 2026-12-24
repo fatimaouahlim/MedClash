@@ -13,7 +13,14 @@ from services.hybrid_engine import HybridAnalysisResult, HybridEngine
 from services.ingredient_resolver import IngredientResolver, ResolverError
 from services.models import Interaction
 from services.network_checker import NetworkChecker
-from services.ocr_provider import AndroidMLKitOCRProvider, OCRResult, get_ocr_provider
+from services.ocr_provider import (
+    AndroidMLKitOCRProvider,
+    OCRMedicationCandidate,
+    OCRResult,
+    create_android_mlkit_service,
+    get_ocr_provider,
+    is_android_platform,
+)
 from services.remote_cloud_client import RemoteCloudClient
 from services.sync_manager import SyncManager
 from ui.home_view import build_home_view
@@ -492,15 +499,28 @@ def build_mobile_app(page: ft.Page) -> None:
     page.padding = 0
     page.theme = ft.Theme(color_scheme_seed=_BLUE)
 
+    is_android = is_android_platform(page)
+    mlkit_service = create_android_mlkit_service() if is_android else None
+    if mlkit_service is not None:
+        page.services.append(mlkit_service)
     ocr_provider = get_ocr_provider(page=page)
-    resolver = IngredientResolver(cache_db_path="data/medclash_cache.db")
     network_checker = NetworkChecker()
     remote_cloud_client = RemoteCloudClient()
     hybrid_engine = HybridEngine(
         remote_cloud_client=remote_cloud_client,
         network_checker=network_checker,
+        use_remote_only=is_android or True,
     )
-    sync_manager = SyncManager(network_checker, hybrid_engine.cloud_engine)
+    resolver = (
+        None
+        if is_android
+        else IngredientResolver(cache_db_path="data/medclash_cache.db")
+    )
+    sync_manager = (
+        SyncManager(network_checker, hybrid_engine.cloud_engine)
+        if hybrid_engine.cloud_engine is not None
+        else None
+    )
     state: dict[str, Any] = {
         "active_tab": 0,
         "selected_mode": "CLOUD",
@@ -523,6 +543,7 @@ def build_mobile_app(page: ft.Page) -> None:
         "last_mode": None,
         "result": None,
         "hybrid_result": None,
+        "show_add_options": False,
     }
     medication_input = ft.TextField(
         hint_text="Nom du médicament",
@@ -536,7 +557,8 @@ def build_mobile_app(page: ft.Page) -> None:
     navigation = ft.NavigationBar(
         selected_index=0,
         bgcolor="#FFFFFF",
-        indicator_color=_GREEN,
+        indicator_color="#D8EEF2",
+        indicator_shape=ft.RoundedRectangleBorder(radius=12),
         label_behavior=ft.NavigationBarLabelBehavior.ALWAYS_SHOW,
         destinations=[
             ft.NavigationBarDestination(
@@ -664,6 +686,22 @@ def build_mobile_app(page: ft.Page) -> None:
         state["message"] = ""
         render()
 
+    def toggle_add_options(_: ft.ControlEvent) -> None:
+        state["show_add_options"] = not bool(state["show_add_options"])
+        render()
+
+    def remove_ocr_confirmation(index: int) -> None:
+        confirmations = state["ocr_confirmations"]
+        if 0 <= index < len(confirmations):
+            confirmations.pop(index)
+        if not confirmations:
+            state["ocr_result"] = None
+        state["message"] = ""
+        render()
+
+    async def add_ocr_medication(_: ft.ControlEvent) -> None:
+        await capture_prescription(_)
+
     def update_identity_selection(index: int, value: str) -> None:
         state["identity_selections"][index] = value
         render()
@@ -729,17 +767,41 @@ def build_mobile_app(page: ft.Page) -> None:
         render()
 
     async def _run_ocr_on_image(image_path: str, *, cleanup_temp: bool = False) -> None:
-        state["ocr_result"] = None
-        state["ocr_confirmations"] = []
         state["busy"] = True
         state["message"] = ""
         render()
 
-        ocr_res: OCRResult = await asyncio.to_thread(
-            ocr_provider.recognize_medications,
-            image_path,
-            cleanup_temp=cleanup_temp,
-        )
+        if mlkit_service is not None and isinstance(ocr_provider, AndroidMLKitOCRProvider):
+            try:
+                response = await mlkit_service.recognize_text(image_path)
+            except Exception as exc:
+                response = {
+                    "ok": False,
+                    "error_code": type(exc).__name__,
+                    "error_message": f"Erreur OCR native ({type(exc).__name__}) : {exc}",
+                }
+            if not isinstance(response, dict) or not response.get("ok"):
+                ocr_res = OCRResult(
+                    ok=False,
+                    provider=ocr_provider.name,
+                    error_code=str((response or {}).get("error_code") or "OCR_ERROR"),
+                    error_message=str(
+                        (response or {}).get("error_message")
+                        or "Impossible de lire le texte sur cette image."
+                    ),
+                )
+            else:
+                ocr_res = ocr_provider.build_result_from_text(
+                    str(response.get("text") or ""),
+                    image_path=image_path,
+                    cleanup_temp=cleanup_temp,
+                )
+        else:
+            ocr_res = await asyncio.to_thread(
+                ocr_provider.recognize_medications,
+                image_path,
+                cleanup_temp=cleanup_temp,
+            )
         if not ocr_res.ok:
             state["message"] = ocr_res.error_message or (
                 "La lecture OCR de l'image a échoué. Saisissez les médicaments manuellement."
@@ -749,35 +811,25 @@ def build_mobile_app(page: ft.Page) -> None:
             return
 
         if not ocr_res.medications:
-            raw_hint = (
-                f" Texte lu : « {ocr_res.raw_text[:120]} »."
-                if ocr_res.raw_text
-                else ""
-            )
-            state["message"] = (
-                (ocr_res.error_message or "Aucun médicament connu détecté sur cette image.")
-                + raw_hint
-                + " Ajoutez-les manuellement."
-            )
-            state["busy"] = False
-            render()
-            return
+            ocr_res.medications = [
+                OCRMedicationCandidate(
+                    name="",
+                    dosage=None,
+                    raw_text=ocr_res.raw_text,
+                    confidence=None,
+                    source=ocr_res.provider,
+                )
+            ]
 
+        previous = state.get("ocr_result") if isinstance(state.get("ocr_result"), dict) else {}
+        previous_raw = str(previous.get("raw_text") or "").strip()
+        combined_raw = "\n".join(part for part in (previous_raw, ocr_res.raw_text.strip()) if part)
         state["ocr_result"] = {
             "mode": state["selected_mode"],
             "provider": ocr_res.provider,
-            "raw_text": ocr_res.raw_text,
-            "medications": [
-                {
-                    "name": item.name,
-                    "dosage": item.dosage or "",
-                    "confidence": item.confidence,
-                    "source": item.source,
-                }
-                for item in ocr_res.medications
-            ],
+            "raw_text": combined_raw,
         }
-        state["ocr_confirmations"] = [
+        state["ocr_confirmations"].extend(
             {
                 "ocr_name": item.name,
                 "name": ft.TextField(
@@ -797,22 +849,51 @@ def build_mobile_app(page: ft.Page) -> None:
                 ),
             }
             for item in ocr_res.medications
-        ]
+        )
         state["message"] = (
-            "Médicaments détectés hors ligne. Vérifiez et confirmez chaque entrée "
+            "Une entrée créée pour cette photo. Vérifiez et confirmez chaque entrée "
             "avant de lancer l'analyse."
         )
         state["busy"] = False
         render()
 
     async def capture_prescription(_: ft.ControlEvent) -> None:
+        if mlkit_service is not None and isinstance(ocr_provider, AndroidMLKitOCRProvider):
+            try:
+                cap = await mlkit_service.capture_image()
+            except Exception as exc:
+                show_message(
+                    f"Erreur caméra native ({type(exc).__name__}) : {exc}"
+                )
+                return
+            if not isinstance(cap, dict) or not cap.get("ok") or not cap.get("path"):
+                err_code = str((cap or {}).get("error_code") or "")
+                if err_code == "CAMERA_CANCELLED":
+                    return
+                if err_code == "CAMERA_PERMISSION_DENIED":
+                    show_message(
+                        "Permission caméra refusée. Autorisez l'accès caméra dans "
+                        "les paramètres Android pour scanner un médicament."
+                    )
+                    return
+                show_message(
+                    str(
+                        (cap or {}).get("error_message")
+                        or "Capture photo indisponible. Utilisez « Importer une ordonnance »."
+                    )
+                )
+                return
+            await _run_ocr_on_image(str(cap["path"]), cleanup_temp=True)
+            return
+
         if isinstance(ocr_provider, AndroidMLKitOCRProvider):
             cap = await asyncio.to_thread(ocr_provider.capture_image)
             if not cap.get("ok") or not cap.get("path"):
                 show_message(
                     str(
                         cap.get("error_message")
-                        or "Capture photo indisponible. Utilisez « Importer une ordonnance »."
+                        or "Capture photo indisponible (extension caméra non intégrée à cet APK). "
+                        "Utilisez « Importer une ordonnance »."
                     )
                 )
                 return
@@ -930,6 +1011,19 @@ def build_mobile_app(page: ft.Page) -> None:
         state["message"] = ""
         render()
         await refresh_network_status()
+        if sync_manager is None:
+            hybrid_result = await asyncio.to_thread(
+                hybrid_engine.analyze,
+                [record["original_name"] for record in records],
+                foods=selected_foods(),
+                mode=state["selected_mode"],
+            )
+            state["hybrid_result"] = hybrid_result
+            state["last_mode"] = hybrid_result.mode
+            state["busy"] = False
+            state["active_tab"] = 1
+            render()
+            return
         try:
             result = await asyncio.to_thread(
                 sync_manager.analyze,
@@ -1027,11 +1121,15 @@ def build_mobile_app(page: ft.Page) -> None:
         return ft.Column(controls=controls, spacing=12, expand=True)
 
     def settings_page() -> ft.Control:
-        backend_status = (
-            "Connecté au serveur HTTPS MedClash"
-            if remote_cloud_client.is_configured
-            else "Mode Cloud standard (URL serveur non définie)"
-        )
+        diag_code, diag_msg = remote_cloud_client.diagnose_url()
+        if diag_code == "ok":
+            backend_status = (
+                "Connecté au serveur HTTPS MedClash"
+                if state["health"].get("cloud_available")
+                else "Serveur Cloud configuré mais actuellement indisponible"
+            )
+        else:
+            backend_status = diag_msg or "URL du backend Cloud non configurée."
         return ft.Column(
             controls=[
                 ft.Text(
@@ -1062,6 +1160,35 @@ def build_mobile_app(page: ft.Page) -> None:
                             ),
                         ],
                         spacing=10,
+                    ),
+                    bgcolor="#FFFFFF",
+                    border_radius=14,
+                    padding=16,
+                ),
+                ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(
+                                "Base locale",
+                                size=16,
+                                weight=ft.FontWeight.W_600,
+                                color=_TEXT,
+                            ),
+                            ft.Text(
+                                "Base SQLite disponible"
+                                if state["health"].get("local_db_available")
+                                else "Base SQLite indisponible",
+                                size=13,
+                                weight=ft.FontWeight.W_600,
+                                color=_BLUE_DARK,
+                            ),
+                            ft.Text(
+                                "La base embarquée permet les analyses hors ligne.",
+                                size=13,
+                                color=_MUTED,
+                            ),
+                        ],
+                        spacing=8,
                     ),
                     bgcolor="#FFFFFF",
                     border_radius=14,
@@ -1175,6 +1302,15 @@ def build_mobile_app(page: ft.Page) -> None:
                 on_identity_selection_change=update_identity_selection,
                 message_control=message_control,
                 candidate_label=_candidate_label,
+                on_remove_ocr_confirmation=remove_ocr_confirmation,
+                on_add_ocr_medication=add_ocr_medication,
+                header_extra=status_bar_container,
+                mode_control=build_mode_selector(
+                    state["selected_mode"],
+                    select_mode,
+                    busy=state["busy"],
+                ),
+                on_toggle_add_options=toggle_add_options,
             )
         elif active_tab == 1:
             view = results_page()
@@ -1187,22 +1323,8 @@ def build_mobile_app(page: ft.Page) -> None:
         view = ft.Column(
             controls=[
                 ft.Container(
-                    content=ft.Column(
-                        controls=[
-                            status_bar_container,
-                            build_mode_selector(
-                                state["selected_mode"],
-                                select_mode,
-                                busy=state["busy"],
-                            ),
-                        ],
-                        spacing=8,
-                    ),
-                    padding=ft.Padding(left=14, top=8, right=14, bottom=0),
-                ),
-                ft.Container(
                     content=view,
-                    padding=ft.Padding(left=14, top=0, right=14, bottom=0),
+                    padding=ft.Padding(left=14, top=8, right=14, bottom=0),
                     expand=True,
                 ),
                 build_legal_notice(),

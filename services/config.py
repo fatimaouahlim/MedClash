@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -12,6 +13,34 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_FALLBACK_MODELS = ("gemini-3.5-flash-lite",)
 DEFAULT_GEMINI_MAX_RPM = 5
 DEFAULT_HTTP_TIMEOUT = (3.0, 8.0)
+DEFAULT_MEDCLASH_API_BASE_URL = "https://medclash-api.onrender.com"
+_PROJECT_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+
+
+def get_api_base_url() -> str:
+    """Return the public MedClash Cloud API base URL (safe to embed on mobile)."""
+    env_url = (os.getenv("MEDCLASH_API_BASE_URL") or "").strip().rstrip("/")
+    return env_url or DEFAULT_MEDCLASH_API_BASE_URL
+
+
+def is_android_runtime() -> bool:
+    """Return True when running inside an Android runtime (Flet / serious_python)."""
+    if (os.getenv("FLET_PLATFORM") or "").strip().lower() == "android":
+        return True
+    return bool(os.getenv("ANDROID_ARGUMENT") or os.getenv("ANDROID_ROOT"))
+
+
+def safe_load_dotenv(dotenv_path: Path | None = None) -> bool:
+    """Load an explicit ``.env`` file on desktop/server only; never call ``find_dotenv()``."""
+    if is_android_runtime():
+        return False
+    target = dotenv_path if dotenv_path is not None else _PROJECT_ENV_PATH
+    try:
+        if not target.is_file():
+            return False
+        return bool(load_dotenv(dotenv_path=target, override=False))
+    except (AssertionError, OSError):
+        return False
 
 
 def _parse_int(raw: str | None, default: int, *, minimum: int = 1) -> int:
@@ -81,9 +110,9 @@ class CloudConfig:
 
 
 def load_config(*, reload_env: bool = True) -> CloudConfig:
-    """Load Cloud configuration from ``.env`` and environment variables."""
+    """Load Cloud configuration from ``.env`` (desktop/server only) and environment variables."""
     if reload_env:
-        load_dotenv(override=False)
+        safe_load_dotenv()
 
     gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
     gemini_model = (os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
