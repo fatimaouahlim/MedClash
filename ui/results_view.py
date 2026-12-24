@@ -18,27 +18,27 @@ _INFO_BACKGROUND = "#E8F3F7"
 _WARNING_BACKGROUND = "#FFF4D6"
 _ERROR_BACKGROUND = "#FDECEC"
 _SECTION_LABELS = {
-    "warnings": "Avertissements",
-    "warnings_and_cautions": "Avertissements et précautions",
-    "boxed_warning": "Avertissement encadré",
-    "contraindications": "Contre-indications",
-    "precautions": "Précautions",
-    "drug_interactions": "Interactions mentionnées sur l'étiquette",
+    "warnings": "Warnings",
+    "warnings_and_cautions": "Warnings and cautions",
+    "boxed_warning": "Boxed warning",
+    "contraindications": "Contraindications",
+    "precautions": "Precautions",
+    "drug_interactions": "Drug interactions mentioned on the label",
     "drug_and_or_laboratory_test_interactions": (
-        "Interactions avec des médicaments ou des examens"
+        "Interactions with medications or laboratory tests"
     ),
-    "food_interactions": "Interactions avec des aliments mentionnées",
+    "food_interactions": "Food interactions mentioned",
 }
 _ERROR_STAGES = {
-    "rxnorm": "Identification RxNorm",
-    "openfda": "Informations OpenFDA",
-    "gemini": "Explication Gemini",
-    "ocr": "Lecture OCR",
-    "input": "Données fournies",
+    "rxnorm": "RxNorm identification",
+    "openfda": "OpenFDA information",
+    "gemini": "Gemini explanation",
+    "ocr": "OCR reading",
+    "input": "Provided data",
 }
 _LEGAL_NOTICE = (
-    "Outil éducatif d'aide à la compréhension — ne remplace pas l'avis "
-    "d'un médecin ou d'un pharmacien."
+    "Educational tool for understanding medication safety — it does not replace "
+    "advice from a doctor or pharmacist."
 )
 _SENSITIVE_ERROR_PATTERN = re.compile(
     r"(?i)(?:api[_ -]?key|authorization|(?:access[_ -]?)?token|secret|password)"
@@ -73,8 +73,8 @@ def build_results_view(
         return _page_shell(
             [
                 _section_card(
-                    "Résultat indisponible",
-                    [_body("Les données de résultat ne sont pas valides.")],
+                    "Result unavailable",
+                    [_body("The result data is not valid.")],
                 )
             ]
         )
@@ -98,9 +98,9 @@ def build_results_view(
     if requires_confirmation:
         content.append(
             _notice(
-                "Vérification requise",
-                "Les médicaments extraits doivent être vérifiés et confirmés. "
-                "Cette analyse ne doit pas être considérée comme validée.",
+                "Verification required",
+                "The extracted medications must be verified and confirmed. "
+                "This analysis should not be considered validated.",
                 _WARNING_BACKGROUND,
             )
         )
@@ -117,17 +117,17 @@ def build_results_view(
         and _string(pair.get("status")) == "interaction_found"
     ]
     labels = [_copy_pair_label(pair)[0] for pair in documented]
-    severity = "Élevé" if "ROUGE" in labels else ("À vérifier" if documented else "Aucune interaction documentée")
+    severity = "High" if "RED" in labels else ("Needs Review" if documented else "No documented interaction")
     content.append(
         ft.Container(
             content=ft.Column(
                 controls=[
-                    ft.Text("Synthèse", size=18, weight=ft.FontWeight.W_700, color=_TEXT),
+                    ft.Text("Summary", size=18, weight=ft.FontWeight.W_700, color=_TEXT),
                     ft.Row(
                         controls=[
-                            _summary_metric(str(len(medications)), "médicaments"),
+                            _summary_metric(str(len(medications)), "medications"),
                             _summary_metric(str(len(documented)), "interactions"),
-                            _summary_metric(severity, "niveau"),
+                            _summary_metric(severity, "level"),
                         ],
                         spacing=8,
                         wrap=True,
@@ -156,10 +156,9 @@ def build_results_view(
     if not is_exhaustive:
         content.append(
             _notice(
-                "Vérification non exhaustive",
-                "Les sources et données disponibles ne couvrent pas "
-                "nécessairement toutes les interactions. L'absence "
-                "d'information ne signifie pas absence de risque.",
+                "Verification is not exhaustive",
+                "The available sources and data may not cover all interactions. "
+                "Missing information does not mean there is no risk.",
                 _INFO_BACKGROUND,
             )
         )
@@ -171,14 +170,14 @@ def format_results_as_text(result: dict) -> str:
     """Format a result as safe, readable plain text."""
     if not isinstance(result, dict):
         return (
-            "MedClash - Résultat de l'analyse\n"
-            "Données insuffisantes.\n"
+            "MedClash - Analysis Result\n"
+            "Insufficient data.\n"
             f"\n{_LEGAL_NOTICE}"
         )
 
     timestamp = _string(result.get("generated_at"))
     if not timestamp:
-        timestamp = datetime.now().astimezone().strftime("%d/%m/%Y à %H:%M")
+        timestamp = datetime.now().astimezone().strftime("%m/%d/%Y at %H:%M")
 
     medications = [
         name
@@ -197,9 +196,9 @@ def format_results_as_text(result: dict) -> str:
     ]
 
     lines = [
-        f"MedClash - Résultat de l'analyse ({timestamp})",
-        f"Médicaments analysés : {', '.join(medications) or 'Non disponible'}",
-        f"Aliments : {', '.join(foods) if foods else 'Aucun aliment sélectionné'}",
+        f"MedClash - Analysis Result ({timestamp})",
+        f"Medications analyzed: {', '.join(medications) or 'Not available'}",
+        f"Foods: {', '.join(foods) if foods else 'No food selected'}",
         "",
     ]
 
@@ -230,8 +229,8 @@ def format_results_as_text(result: dict) -> str:
             lines.extend(
                 [
                     f"[{label}] {title}",
-                    f"Explication : {_copy_pair_explanation(pair)}",
-                    "Questions à poser au pharmacien ou au médecin :",
+                    f"Explanation: {_copy_pair_explanation(pair)}",
+                    "Questions to ask your pharmacist or doctor:",
                 ]
             )
             questions = _copy_pair_questions(pair, findings_list)
@@ -239,18 +238,18 @@ def format_results_as_text(result: dict) -> str:
                 lines.extend(f"- {question}" for question in questions)
             else:
                 lines.append(
-                    f"- Puis-je associer {title} sans risque dans ma situation ?"
+                    f"- Is it safe for me to take {title} together?"
                 )
             source = _copy_pair_source(pair)
-            lines.extend([f"Source : {source}", ""])
+            lines.extend([f"Source: {source}", ""])
     elif not insufficient_pairs:
         lines.extend(
             [
-                "[À VÉRIFIER] Analyse indisponible",
-                "Explication : Les données disponibles ne permettent pas de conclure.",
-                "Questions à poser au pharmacien ou au médecin :",
-                "- Demander conseil avant de modifier ou associer ces traitements.",
-                "Source : Sources Cloud disponibles",
+                "[NEEDS REVIEW] Analysis unavailable",
+                "Explanation: The available data does not allow a conclusion.",
+                "Questions to ask your pharmacist or doctor:",
+                "- Ask for advice before changing or combining these treatments.",
+                "Source: Available Cloud sources",
                 "",
             ]
         )
@@ -261,8 +260,8 @@ def format_results_as_text(result: dict) -> str:
         )
         lines.extend(
             [
-                f"Paires sans information trouvée : {pair_names}. "
-                "Cela ne veut pas dire qu'il n'y a pas de risque.",
+                f"Pairs with no information found: {pair_names}. "
+                "This does not mean there is no risk.",
                 "",
             ]
         )
@@ -271,33 +270,33 @@ def format_results_as_text(result: dict) -> str:
     error_kind = _string(result.get("error_kind"))
     if status == "error":
         error_messages = {
-            "no_drugs": "Aucun médicament valide n'a été fourni pour l'analyse.",
-            "offline": "Appareil hors-ligne et aucune donnée en cache pour cette recherche.",
-            "quota": "Quota API temporairement dépassé. Réessayez dans quelques instants.",
-            "internal": "Une erreur technique est survenue lors de l'analyse.",
+            "no_drugs": "No valid medication was provided for analysis.",
+            "offline": "Device is offline and no cached data is available for this lookup.",
+            "quota": "API quota temporarily exceeded. Please try again shortly.",
+            "internal": "A technical error occurred during the analysis.",
         }
         lines.extend(
             [
-                "[À VÉRIFIER] Erreur de l'analyse",
-                f"Explication : {error_messages.get(error_kind, 'Une erreur réseau ou API a empêché l\'analyse.')}",
+                "[NEEDS REVIEW] Analysis error",
+                f"Explanation: {error_messages.get(error_kind, 'A network or API error prevented the analysis.')}",
                 "",
             ]
         )
     elif result.get("mode") == "cache":
         lines.extend(
             [
-                "[À VÉRIFIER] Résultat issu du cache hors-ligne",
-                "Explication : Les données mises en cache peuvent être anciennes.",
+                "[NEEDS REVIEW] Offline cache result",
+                "Explanation: Cached data may be outdated.",
                 "",
             ]
         )
 
     if os.getenv("MEDCLASH_DEBUG") == "1":
         if found_pairs:
-            lines.append("Traçabilité des règles (MEDCLASH_DEBUG=1) :")
+            lines.append("Rule traceability (MEDCLASH_DEBUG=1):")
             for pair in found_pairs:
                 _, title = _copy_pair_label(pair)
-                rule_id = _string(pair.get("rule_id")) or "aucune"
+                rule_id = _string(pair.get("rule_id")) or "none"
                 ev_list = pair.get("evidence") if isinstance(pair.get("evidence"), list) else []
                 for ev in ev_list:
                     if not isinstance(ev, Mapping):
@@ -320,7 +319,7 @@ def format_results_as_text(result: dict) -> str:
             if isinstance(disc, Mapping)
         ]
         if discarded_items:
-            lines.append("Candidats écartés (MEDCLASH_DEBUG=1) :")
+            lines.append("Discarded candidates (MEDCLASH_DEBUG=1):")
             for disc in discarded_items:
                 reason = _string(disc.get("reason")) or "inconnu"
                 set_id = _string(disc.get("set_id")) or "inconnu"
@@ -382,7 +381,7 @@ def _pair_display_title(pair: Mapping[str, Any]) -> str:
     drug_b = _string(pair.get("display_drug_b")) or _string(pair.get("drug_b"))
     if drug_a and drug_b:
         return f"{drug_a} + {drug_b}"
-    return "Paire de médicaments"
+    return "Medication pair"
 
 
 def _copy_pair_label(pair: Mapping[str, Any]) -> tuple[str, str]:
@@ -394,35 +393,35 @@ def _copy_pair_label(pair: Mapping[str, Any]) -> tuple[str, str]:
         color = _string(pair.get("color")).casefold()
         if color == "red" or any(
             token in severity
-            for token in ("major", "severe", "high", "grave", "élevée")
+            for token in ("major", "severe", "high")
         ):
-            return "ROUGE", title
+            return "RED", title
         if color == "yellow" or any(
             token in severity
-            for token in ("moderate", "medium", "modérée", "minor", "mineure", "yellow", "jaune")
+            for token in ("moderate", "medium", "minor", "yellow")
         ):
-            return "JAUNE", title
-        return "À VÉRIFIER", title
+            return "YELLOW", title
+        return "NEEDS REVIEW", title
     if status == "no_interaction_found":
-        return "VERT", title
-    return "À VÉRIFIER", title
+        return "GREEN", title
+    return "NEEDS REVIEW", title
 
 
 def _copy_pair_explanation(pair: Mapping[str, Any]) -> str:
-    """Use only source-backed French explanation or explicit result limitations."""
+    """Use only source-backed explanations or explicit result limitations."""
     status = _string(pair.get("status"))
     description = _safe_message(pair.get("description"))
     if status == "interaction_found" and not _string(pair.get("severity")):
-        if description and description != "Interaction mentionnée dans la notice officielle.":
+        if description and description != "Interaction mentioned in the official label.":
             return description
-        return "Interaction mentionnée dans la notice officielle."
+        return "Interaction mentioned in the official label."
     if description:
         return description
     if status == "insufficient_data":
-        return "Les données disponibles ne permettent pas de conclure."
+        return "The available data does not allow a conclusion."
     if status == "no_interaction_found":
-        return "Aucune interaction connue dans les sources consultées."
-    return "Aucune explication vérifiée n'est disponible."
+        return "No known interaction was identified in the sources consulted."
+    return "No verified explanation is available."
 
 
 def _copy_pair_questions(
@@ -461,8 +460,8 @@ def _copy_pair_questions(
                     return questions[:2]
     title = _pair_display_title(pair)
     return [
-        f"Puis-je prendre {title} le même jour ?",
-        "Dois-je espacer les prises ou choisir une autre option ?",
+        f"Can I take {title} on the same day?",
+        "Should doses be spaced apart or should another option be chosen?",
     ]
 
 
@@ -483,9 +482,9 @@ def _copy_pair_source(pair: Mapping[str, Any]) -> str:
             )
             reference = _evidence_reference(item)
             if source_name or reference:
-                return reference or source_name or "Source non précisée"
+                return reference or source_name or "Source not specified"
     sources = _text_values(pair.get("sources_consulted"))
-    return ", ".join(sources) if sources else "Source non précisée"
+    return ", ".join(sources) if sources else "Source not specified"
 
 
 def _page_shell(content: list[ft.Control]) -> ft.Control:
@@ -530,13 +529,13 @@ def _header(
 ) -> ft.Control:
     """Render the page title and neutral analysis/engine status labels."""
     status_labels = {
-        "success": ("Analyse terminée", _INFO_BACKGROUND, _ACCENT),
-        "partial": ("Vérification partielle", _WARNING_BACKGROUND, "#805B00"),
-        "error": ("Analyse interrompue", _ERROR_BACKGROUND, "#9B2C2C"),
+        "success": ("Analysis complete", _INFO_BACKGROUND, _ACCENT),
+        "partial": ("Partial verification", _WARNING_BACKGROUND, "#805B00"),
+        "error": ("Analysis interrupted", _ERROR_BACKGROUND, "#9B2C2C"),
     }
     label, background, foreground = status_labels.get(
         status,
-        ("Statut inconnu", _WARNING_BACKGROUND, "#805B00"),
+        ("Unknown status", _WARNING_BACKGROUND, "#805B00"),
     )
     chips = ft.Row(
         controls=[
@@ -549,7 +548,7 @@ def _header(
     title_row = ft.Row(
         controls=[
             ft.Text(
-                "Résultat de la vérification",
+                "Verification Result",
                 size=24,
                 weight=ft.FontWeight.W_700,
                 color=_TEXT,
@@ -560,7 +559,7 @@ def _header(
     if on_copy is not None:
         title_row.controls.append(
             ft.Button(
-                content="Copier tout",
+                content="Copy All",
                 icon=ft.Icons.CONTENT_COPY,
                 color=_ACCENT,
                 bgcolor=_INFO_BACKGROUND,
@@ -572,7 +571,7 @@ def _header(
             controls=[
                 title_row,
                 ft.Text(
-                    "Informations issues des sources disponibles",
+                    "Information from available sources",
                     size=14,
                     color=_MUTED,
                 ),
@@ -589,10 +588,10 @@ def _medications_section(medications: list[dict[str, Any]]) -> ft.Control:
     """Render input names, RxNorm resolution, candidates, and label sections."""
     cards: list[ft.Control] = []
     if not medications:
-        cards.append(_body("Aucun médicament n'est disponible dans ce résultat."))
+        cards.append(_body("No medication is available in this result."))
     else:
         cards.extend(_medication_card(item) for item in medications)
-    return _section_card("Médicaments", cards)
+    return _section_card("Medications", cards)
 
 
 def _medication_card(medication: dict[str, Any]) -> ft.Control:
@@ -603,30 +602,30 @@ def _medication_card(medication: dict[str, Any]) -> ft.Control:
     identity_status = _string(medication.get("identity_status"))
     rxcui = _string(medication.get("rxcui"))
     identity_labels = {
-        "matched": "Identité rapprochée par RxNorm",
-        "not_found": "Non trouvé dans RxNorm",
-        "ambiguous": "Plusieurs correspondances possibles",
-        "awaiting_user_confirmation": "En attente de confirmation",
-        "invalid_input": "Nom non valide",
-        "invalid_response": "Réponse d'identification invalide",
-        "error": "Identification indisponible",
+        "matched": "Identity matched by RxNorm",
+        "not_found": "Not found in RxNorm",
+        "ambiguous": "Multiple possible matches",
+        "awaiting_user_confirmation": "Awaiting confirmation",
+        "invalid_input": "Invalid name",
+        "invalid_response": "Invalid identification response",
+        "error": "Identification unavailable",
     }
     controls: list[ft.Control] = [
         ft.Text(
-            display_name or original_name or "Nom d'origine indisponible",
+            display_name or original_name or "Original name unavailable",
             size=17,
             weight=ft.FontWeight.W_600,
             color=_TEXT,
         )
     ]
     if normalized_name:
-        controls.append(_key_value("Nom RxNorm", normalized_name))
+        controls.append(_key_value("RxNorm name", normalized_name))
     if rxcui:
         controls.append(_key_value("RxCUI", rxcui))
     if identity_status:
         controls.append(
             _chip(
-                identity_labels.get(identity_status, "Statut d'identification"),
+                identity_labels.get(identity_status, "Identification status"),
                 _INFO_BACKGROUND
                 if identity_status == "matched"
                 else _WARNING_BACKGROUND,
@@ -636,7 +635,7 @@ def _medication_card(medication: dict[str, Any]) -> ft.Control:
 
     candidates = medication.get("candidates")
     if isinstance(candidates, list) and candidates:
-        controls.append(_body("Correspondances possibles :"))
+        controls.append(_body("Possible matches:"))
         for candidate in candidates:
             if not isinstance(candidate, Mapping):
                 continue
@@ -659,9 +658,9 @@ def _medication_card(medication: dict[str, Any]) -> ft.Control:
         ocr_dosage = _string(ocr_data.get("dosage"))
         confirmed_dosage = _string(medication.get("confirmed_dosage"))
         if confirmed_dosage:
-            controls.append(_key_value("Dosage confirmé", confirmed_dosage))
+            controls.append(_key_value("Confirmed dosage", confirmed_dosage))
         elif ocr_dosage:
-            controls.append(_key_value("Dosage lu par OCR (à confirmer)", ocr_dosage))
+            controls.append(_key_value("Dosage read by OCR (to confirm)", ocr_dosage))
 
     return ft.Container(
         content=ft.Column(controls=controls, spacing=8, tight=True),
@@ -678,8 +677,8 @@ def _safety_information(safety: Mapping[str, Any]) -> list[ft.Control]:
     if status == "not_found":
         controls.append(
             _body(
-                "Aucune étiquette OpenFDA n'a été trouvée. Cela ne permet pas "
-                "de conclure à l'absence de risque.",
+                "No OpenFDA label was found. This does not allow a conclusion "
+                "of no risk.",
                 color="#805B00",
             )
         )
@@ -687,7 +686,7 @@ def _safety_information(safety: Mapping[str, Any]) -> list[ft.Control]:
     if status == "error":
         controls.append(
             _body(
-                "Les informations d'étiquette OpenFDA n'ont pas pu être obtenues.",
+                "OpenFDA label information could not be retrieved.",
                 color="#805B00",
             )
         )
@@ -695,8 +694,8 @@ def _safety_information(safety: Mapping[str, Any]) -> list[ft.Control]:
     if status == "partial":
         controls.append(
             _body(
-                "Les informations OpenFDA sont incomplètes; les sections "
-                "manquantes ne prouvent pas l'absence de risque.",
+                "OpenFDA information is incomplete; missing sections do not "
+                "prove the absence of risk.",
                 color="#805B00",
             )
         )
@@ -741,7 +740,7 @@ def _warnings_section(
 
     if not medications:
         controls.append(
-            _body("Aucune donnée d'avertissement n'est disponible dans ce résultat.")
+            _body("No warning data is available in this result.")
         )
     elif not warning_items and any(
         _string(medication.get("identity_status")) != "matched"
@@ -749,8 +748,8 @@ def _warnings_section(
     ):
         controls.append(
             _body(
-                "Les avertissements ne peuvent pas être consultés tant que "
-                "l'identité de certains médicaments n'est pas établie."
+                "Warnings cannot be reviewed until the identity of every "
+                "medication is established."
             )
         )
     elif not warning_items and not any(
@@ -759,11 +758,11 @@ def _warnings_section(
     ):
         controls.append(
             _body(
-                "Aucun avertissement OpenFDA n'est disponible dans ce résultat. "
-                "Cela ne confirme pas l'absence de risque."
+                "No OpenFDA warning is available in this result. "
+                "This does not confirm the absence of risk."
             )
         )
-    return _section_card("Avertissements et disponibilité des données", controls)
+    return _section_card("Warnings and data availability", controls)
 
 
 def _interaction_section(
@@ -775,11 +774,10 @@ def _interaction_section(
     if not isinstance(analysis, Mapping):
         controls = [
             _body(
-                "L'interaction n'a pas pu être vérifiée à partir des données "
-                "disponibles."
+                "The interaction could not be verified from the available data."
             )
         ]
-        return _section_card("Analyse des interactions", controls)
+        return _section_card("Interaction analysis", controls)
 
     controls: list[ft.Control] = []
     pairs = analysis.get("pairs")
@@ -807,25 +805,25 @@ def _interaction_section(
             content=ft.Column(
                 controls=[
                     ft.Text(
-                        "CONCLUSION GLOBALE",
+                        "OVERALL CONCLUSION",
                         size=18,
                         weight=ft.FontWeight.W_700,
                         color=_TEXT,
                     ),
                     _body(
-                        "Interaction documentée"
+                        "Documented interaction"
                         if documented_count
-                        else "Données insuffisantes"
+                        else "Insufficient data"
                     ),
-                    _key_value("Paires analysées", str(len(pair_list))),
-                    _key_value("Interactions documentées", str(documented_count)),
+                    _key_value("Pairs analyzed", str(len(pair_list))),
+                    _key_value("Documented interactions", str(documented_count)),
                     _key_value(
-                        "Paires sans preuve suffisante",
+                        "Pairs with insufficient evidence",
                         str(insufficient_count),
                     ),
                     _key_value(
-                        "Sources consultées",
-                        ", ".join(sources) if sources else "Aucune",
+                        "Sources consulted",
+                        ", ".join(sources) if sources else "None",
                     ),
                 ],
                 spacing=8,
@@ -839,13 +837,13 @@ def _interaction_section(
     conclusion = _string(analysis.get("conclusion"))
     analysis_status = _string(analysis.get("status"))
     status_labels = {
-        "interaction_found": ("Risque d'interaction identifié", _WARNING_BACKGROUND, "#805B00"),
+        "interaction_found": ("Interaction risk identified", _WARNING_BACKGROUND, "#805B00"),
         "no_interaction_found": (
-            "Aucune interaction identifiée dans les sources consultées",
+            "No interaction identified in the sources consulted",
             _INFO_BACKGROUND,
             _ACCENT,
         ),
-        "insufficient_data": ("Données insuffisantes", _WARNING_BACKGROUND, "#805B00"),
+        "insufficient_data": ("Insufficient data", _WARNING_BACKGROUND, "#805B00"),
     }
     if analysis_status in status_labels:
         label, background, foreground = status_labels[analysis_status]
@@ -881,13 +879,13 @@ def _interaction_section(
         controls.append(
             ft.ExpansionTile(
                 title=ft.Text(
-                    "Paires sans information trouvée",
+                    "Pairs with no information found",
                     size=15,
                     weight=ft.FontWeight.W_600,
                     color=_TEXT,
                 ),
                 subtitle=ft.Text(
-                    "Cela ne veut pas dire qu'il n'y a pas de risque.",
+                    "This does not mean there is no risk.",
                     size=13,
                     color=_MUTED,
                 ),
@@ -898,14 +896,14 @@ def _interaction_section(
                             controls=[
                                 _body(
                                     f"• {_pair_display_title(pair)} — "
-                                    "Aucune donnée suffisante trouvée.",
+                                    "No sufficient data found.",
                                     color=_MUTED,
                                 )
                                 for pair in insufficient_pairs
                             ]
                             + [
                                 _body(
-                                    "Cela ne veut pas dire qu'il n'y a pas de risque.",
+                                    "This does not mean there is no risk.",
                                     color="#805B00",
                                 )
                             ],
@@ -922,7 +920,7 @@ def _interaction_section(
     if message and not found_pairs and not insufficient_pairs:
         controls.append(_body(message, color=_MUTED))
 
-    return _section_card("Analyse des interactions", controls)
+    return _section_card("Interaction analysis", controls)
 
 
 def _interaction_pair(
@@ -933,16 +931,16 @@ def _interaction_pair(
     """Render one colored interaction card with title, 2-sentence explanation, questions, and collapsible source."""
     label, title = _copy_pair_label(pair)
     palette = {
-        "ROUGE": ("#FDECEC", "#B42318", "ROUGE — Danger critique"),
-        "JAUNE": ("#FFF4D6", "#805B00", "JAUNE — Prudence"),
-        "VERT": ("#E6F4EA", "#137333", "VERT — Aucune interaction connue"),
-        "À VÉRIFIER": ("#F3F4F6", "#374151", "À VÉRIFIER"),
+        "RED": ("#FDECEC", "#B42318", "RED — High Risk"),
+        "YELLOW": ("#FFF4D6", "#805B00", "YELLOW — Caution"),
+        "GREEN": ("#E6F4EA", "#137333", "GREEN — No interaction identified"),
+        "NEEDS REVIEW": ("#F3F4F6", "#374151", "NEEDS REVIEW"),
     }
     card_bg, badge_fg, badge_text = palette.get(
-        label, ("#F3F4F6", "#374151", "À VÉRIFIER")
+        label, ("#F3F4F6", "#374151", "NEEDS REVIEW")
     )
-    if label == "JAUNE" and "mineur" in _string(pair.get("severity")).casefold():
-        badge_text = "JAUNE — Prudence (mineure)"
+    if label == "YELLOW" and "minor" in _string(pair.get("severity")).casefold():
+        badge_text = "YELLOW — Caution (minor)"
 
     title_row = ft.Row(
         controls=[
@@ -960,7 +958,7 @@ def _interaction_pair(
         title_row.controls.append(
             ft.IconButton(
                 icon=ft.Icons.CONTENT_COPY,
-                tooltip="Copier",
+                tooltip="Copy",
                 icon_color=badge_fg,
                 on_click=lambda _: on_copy(
                     _format_pair_as_text(pair, findings)
@@ -979,7 +977,7 @@ def _interaction_pair(
 
     questions = _copy_pair_questions(pair, findings)
     if questions:
-        controls.append(_field_label("Questions à poser au pharmacien ou au médecin"))
+        controls.append(_field_label("Questions to ask your pharmacist or doctor"))
         controls.extend(_body(f"• {question}") for question in questions)
 
     evidence = pair.get("evidence")
@@ -996,22 +994,22 @@ def _interaction_pair(
                 source_controls.append(_body(excerpt, color=_MUTED))
 
     if os.getenv("MEDCLASH_DEBUG") == "1":
-        rule_id = _string(pair.get("rule_id")) or "aucune"
-        source_controls.append(_field_label(f"Traçabilité (rule_id={rule_id})"))
+        rule_id = _string(pair.get("rule_id")) or "none"
+        source_controls.append(_field_label(f"Traceability (rule_id={rule_id})"))
         if isinstance(evidence, list):
             for item in evidence:
                 if not isinstance(item, Mapping):
                     continue
                 ref = item.get("reference") if isinstance(item.get("reference"), Mapping) else {}
-                set_id = _string(ref.get("set_id")) or _string(ref.get("id")) or "inconnu"
-                section = _string(ref.get("section")) or "inconnue"
+                set_id = _string(ref.get("set_id")) or _string(ref.get("id")) or "unknown"
+                section = _string(ref.get("section")) or "unknown"
                 excerpt = _string(item.get("text"))
                 source_controls.append(
                     _body(f"set_id={set_id} | section={section} | excerpt={excerpt}", color=_MUTED)
                 )
         diagnostics = pair.get("source_diagnostics")
         if isinstance(diagnostics, list) and diagnostics:
-            source_controls.append(_field_label("Diagnostic technique"))
+            source_controls.append(_field_label("Technical diagnostic"))
             for diagnostic in diagnostics:
                 if not isinstance(diagnostic, Mapping):
                     continue
@@ -1061,18 +1059,18 @@ def _format_pair_as_text(
     label, title = _copy_pair_label(pair)
     lines = [
         f"[{label}] {title}",
-        f"Explication : {_copy_pair_explanation(pair)}",
-        "Questions à poser au pharmacien ou au médecin :",
+        f"Explanation: {_copy_pair_explanation(pair)}",
+        "Questions to ask your pharmacist or doctor:",
     ]
     questions = _copy_pair_questions(pair, findings)
     lines.extend(
         f"- {question}" for question in questions
     )
     if not questions:
-        lines.append("- Demander si cette association convient à ma situation.")
+        lines.append("- Ask whether this combination is appropriate for my situation.")
     lines.extend(
         [
-            f"Source : {_copy_pair_source(pair)}",
+            f"Source: {_copy_pair_source(pair)}",
             "",
             _LEGAL_NOTICE,
         ]
@@ -1092,7 +1090,7 @@ def _evidence_reference(evidence: Mapping[str, Any]) -> str:
         else ""
     )
     if isinstance(reference, str) and reference.strip():
-        return f"{source_name or 'Source'} : {reference.strip()}"
+        return f"{source_name or 'Source'}: {reference.strip()}"
     if isinstance(reference, Mapping):
         reference_name = _string(reference.get("name"))
         reference_url = _string(reference.get("url"))
@@ -1109,7 +1107,7 @@ def _evidence_reference(evidence: Mapping[str, Any]) -> str:
             if value
         ]
         if values:
-            return f"{source_name or 'Source'} : {', '.join(values)}"
+            return f"{source_name or 'Source'}: {', '.join(values)}"
     return source_name
 
 
@@ -1121,14 +1119,14 @@ def _errors_section(errors: list[dict[str, Any]]) -> ft.Control:
         medication = _string(error.get("medication"))
         message = _safe_message(error.get("message"))
         parts = [
-            _field_label(_ERROR_STAGES.get(stage, "Erreur de traitement")),
+            _field_label(_ERROR_STAGES.get(stage, "Processing error")),
         ]
         if medication:
             parts.append(_body(medication))
         parts.append(
             _body(
                 message
-                or "Cette partie de la vérification n'a pas pu être effectuée.",
+                or "This part of the verification could not be completed.",
                 color="#7F1D1D",
             )
         )
@@ -1140,7 +1138,7 @@ def _errors_section(errors: list[dict[str, Any]]) -> ft.Control:
                 padding=12,
             )
         )
-    return _section_card("Problèmes rencontrés", controls)
+    return _section_card("Issues encountered", controls)
 
 
 def _section_card(title: str, controls: list[ft.Control]) -> ft.Control:
@@ -1245,14 +1243,14 @@ def _safe_message(value: Any) -> str:
     if not message:
         return ""
     if _SENSITIVE_ERROR_PATTERN.search(message):
-        return "Une erreur technique est survenue. Les détails sensibles sont masqués."
+        return "A technical error occurred. Sensitive details are hidden."
     if (
         "traceback" in message.casefold()
         or "\n  file " in message.casefold()
         or re.search(r"(?im)^\s*at\s+\S+.*(?:\(|:\d+)", message)
         or re.search(r"\b[A-Za-z_]\w*(?:Error|Exception):", message)
     ):
-        return "Une erreur technique est survenue. Les détails sont masqués."
+        return "A technical error occurred. Details are hidden."
     return message
 
 
@@ -1294,4 +1292,4 @@ def _infer_engine(source: Any) -> str:
         for name in names
     ):
         return "Moteur Cloud"
-    return "Moteur non précisé"
+    return "Engine not specified"

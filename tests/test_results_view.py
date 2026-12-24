@@ -48,8 +48,8 @@ def test_format_results_as_text_red_interaction() -> None:
 
     text = format_results_as_text(result)
 
-    assert "[ROUGE] A + B" in text
-    assert "Source : OpenFDA : label-1" in text
+    assert "[RED] A + B" in text
+    assert "OpenFDA: label-1" in text
 
 
 def test_format_results_as_text_yellow_interaction() -> None:
@@ -67,7 +67,7 @@ def test_format_results_as_text_yellow_interaction() -> None:
         }
     ]
 
-    assert "[JAUNE] A + B" in format_results_as_text(result)
+    assert "[YELLOW] A + B" in format_results_as_text(result)
 
 
 def test_format_results_as_text_green_no_interaction() -> None:
@@ -84,7 +84,7 @@ def test_format_results_as_text_green_no_interaction() -> None:
         }
     ]
 
-    assert "[VERT]" in format_results_as_text(result)
+    assert "[GREEN]" in format_results_as_text(result)
 
 
 def test_format_results_as_text_insufficient_data() -> None:
@@ -102,8 +102,8 @@ def test_format_results_as_text_insufficient_data() -> None:
     ]
 
     text = format_results_as_text(result)
-    assert "Paires sans information trouvée : a + b." in text
-    assert "Cela ne veut pas dire qu'il n'y a pas de risque." in text
+    assert "Pairs with no information found: a + b." in text
+    assert "This does not mean there is no risk." in text
 
 
 def test_format_results_as_text_network_error() -> None:
@@ -119,7 +119,7 @@ def test_format_results_as_text_network_error() -> None:
 
     text = format_results_as_text(result)
 
-    assert "[À VÉRIFIER] Erreur de l'analyse" in text
+    assert "[NEEDS REVIEW] Analysis error" in text
     assert "Internal secret details" not in text
 
 
@@ -147,7 +147,7 @@ def test_format_results_as_text_has_notice_and_no_diagnostics() -> None:
 
     text = format_results_as_text(result)
 
-    assert "Outil éducatif d'aide à la compréhension" in text
+    assert "Educational tool for understanding" in text
     assert "HTTP=" not in text
     assert "query_type" not in text
 
@@ -190,7 +190,7 @@ def test_format_results_as_text_marks_offline_cache() -> None:
 
     text = format_results_as_text(result)
 
-    assert "[À VÉRIFIER] Résultat issu du cache hors-ligne" in text
+    assert "[NEEDS REVIEW] Offline cache result" in text
 
 
 def test_results_view_accepts_legacy_findings_format() -> None:

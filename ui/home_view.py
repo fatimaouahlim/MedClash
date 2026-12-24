@@ -13,11 +13,11 @@ _TEXT = "#172B4D"
 _MUTED = "#64748B"
 _BORDER = "#DCE6EC"
 FOOD_OPTIONS = (
-    "Pamplemousse",
-    "Thé vert",
-    "Caféine",
-    "Alcool",
-    "Produits laitiers",
+    "Grapefruit",
+    "Green tea",
+    "Caffeine",
+    "Alcohol",
+    "Dairy products",
 )
 
 
@@ -67,14 +67,14 @@ def build_home_view(
             ft.Row(
                 controls=[
                     ft.ProgressRing(width=18, height=18, stroke_width=2, color="#FFFFFF"),
-                    ft.Text("Analyse en cours...", color="#FFFFFF", weight=ft.FontWeight.W_600),
+                    ft.Text("Analyzing...", color="#FFFFFF", weight=ft.FontWeight.W_600),
                 ],
                 alignment=ft.MainAxisAlignment.CENTER,
                 spacing=10,
             )
             if state["busy"]
             else ft.Text(
-                "Vérifier les interactions",
+                "Analyze Interactions",
                 size=16,
                 weight=ft.FontWeight.W_600,
                 color="#FFFFFF",
@@ -118,13 +118,13 @@ def build_home_view(
             [
                 ft.Divider(height=16, color=_BORDER),
                 ft.Text(
-                    "Vérifier les médicaments détectés",
+                    "Verify Detected Medications",
                     size=16,
                     weight=ft.FontWeight.W_600,
                     color=_TEXT,
                 ),
                 ft.Text(
-                    "Confirmez chaque nom et dosage avant de lancer l'analyse.",
+                    "Confirm each name and dosage before starting the analysis.",
                     size=13,
                     color=_MUTED,
                 ),
@@ -140,7 +140,7 @@ def build_home_view(
                             item["identity_confirmed"],
                             item["dosage_confirmed"],
                             ft.TextButton(
-                                content="Supprimer cette entrée",
+                                content="Delete this entry",
                                 icon=ft.Icons.DELETE_OUTLINE,
                                 on_click=(
                                     (lambda _, i=index: on_remove_ocr_confirmation(i))
@@ -160,7 +160,7 @@ def build_home_view(
         if on_add_ocr_medication is not None:
             controls.append(
                 ft.OutlinedButton(
-                    content="Ajouter un médicament",
+                    content="Add Medication",
                     icon=ft.Icons.ADD_A_PHOTO_OUTLINED,
                     on_click=on_add_ocr_medication,
                     disabled=bool(state["busy"]),
@@ -170,9 +170,9 @@ def build_home_view(
         controls.append(
             ft.Button(
                 content=(
-                    "Confirmer la sélection"
+                    "Confirm Selection"
                     if state.get("identity_resolution")
-                    else "Analyser les médicaments confirmés"
+                    else "Analyze Confirmed Medications"
                 ),
                 icon=ft.Icons.VERIFIED_USER_OUTLINED,
                 bgcolor=_BLUE,
@@ -230,7 +230,7 @@ def _header() -> ft.Control:
                             color=_TEXT,
                         ),
                         ft.Text(
-                            "Vérifiez les interactions entre vos médicaments",
+                            "Check interactions between your medications",
                             size=13,
                             color=_MUTED,
                         ),
@@ -263,12 +263,12 @@ def _medications_card(
     """Build the clean medication entry card with tag chips."""
     card_controls: list[ft.Control] = [
         ft.Text(
-            "Vos médicaments",
+            "My Medications",
             size=16,
             weight=ft.FontWeight.W_700,
             color=_TEXT,
         ),
-        ft.Text(f"{len(medications)} médicament(s)", size=12, color=_MUTED),
+        ft.Text(f"{len(medications)} medication(s)", size=12, color=_MUTED),
     ]
 
     if medications:
@@ -297,11 +297,11 @@ def _medications_card(
             )
         card_controls.append(ft.Column(controls=chips, spacing=6))
     else:
-        card_controls.append(ft.Text("Aucun médicament ajouté.", size=13, color=_MUTED))
+        card_controls.append(ft.Text("No medications added.", size=13, color=_MUTED))
 
     card_controls.append(
         ft.Button(
-            content="Ajouter un médicament",
+            content="Add Medication",
             icon=ft.Icons.ADD,
             bgcolor=_BLUE,
             color="#FFFFFF",
@@ -316,7 +316,7 @@ def _medications_card(
     if on_capture_prescription is not None:
         option_buttons.append(
             ft.OutlinedButton(
-                content="Prendre une photo",
+                content="Take a Photo",
                 icon=ft.Icons.CAMERA_ALT_OUTLINED,
                 on_click=on_capture_prescription,
                 expand=True,
@@ -325,7 +325,7 @@ def _medications_card(
     if on_upload_prescription is not None:
         option_buttons.append(
             ft.OutlinedButton(
-                content="Importer une ordonnance",
+                content="Import an Image",
                 icon=ft.Icons.DOCUMENT_SCANNER_OUTLINED,
                 on_click=on_upload_prescription,
                 expand=True,
@@ -339,7 +339,7 @@ def _medications_card(
                 controls=[
                     medication_input,
                     ft.Button(
-                        content="+ Ajouter",
+                        content="+ Add",
                         bgcolor=_GREEN,
                         color=_BLUE_DARK,
                         height=48,
@@ -360,7 +360,7 @@ def _medications_card(
                     ft.IconButton(
                         icon=ft.Icons.CLOSE,
                         icon_color=_MUTED,
-                        tooltip="Supprimer ce médicament",
+                        tooltip="Remove this medication",
                         on_click=lambda _, item_index=index: on_remove_medication(item_index),
                     )
                 )
@@ -387,7 +387,7 @@ def _prescription_import_section(
     if on_capture_prescription is not None:
         buttons.append(
             ft.OutlinedButton(
-                content="Prendre une photo",
+                content="Take a Photo",
                 icon=ft.Icons.CAMERA_ALT_OUTLINED,
                 height=46,
                 style=ft.ButtonStyle(
@@ -402,7 +402,7 @@ def _prescription_import_section(
         )
     buttons.append(
         ft.OutlinedButton(
-            content="Importer une ordonnance",
+            content="Import an Image",
             icon=ft.Icons.DOCUMENT_SCANNER_OUTLINED,
             height=46,
             style=ft.ButtonStyle(
@@ -420,7 +420,7 @@ def _prescription_import_section(
             controls=[
                 ft.Row(controls=buttons, spacing=8) if len(buttons) > 1 else buttons[0],
                 ft.Text(
-                    "OCR hors ligne (photo JPG, PNG ou WebP) — confirmation manuelle requise.",
+                    "Offline OCR (JPG, PNG, or WebP photo) — manual confirmation required.",
                     size=12,
                     color=_MUTED,
                     text_align=ft.TextAlign.CENTER,
@@ -464,7 +464,7 @@ def _identity_selection_list(
                 )
         candidate_controls.append(
             ft.Radio(
-                label="Aucune de ces correspondances ne convient",
+                label="None of these matches is suitable",
                 value="__none__",
             )
         )
@@ -515,13 +515,13 @@ def _identity_selection_list(
                 color=_TEXT,
             ),
             ft.Text(
-                "L'analyse reste bloquée tant que chaque identité n'est pas confirmée.",
+                "Analysis remains blocked until every identity is confirmed.",
                 size=13,
                 color=_MUTED,
             ),
             *cards,
             ft.Button(
-                content="Confirmer la sélection",
+                content="Confirm Selection",
                 icon=ft.Icons.VERIFIED_USER_OUTLINED,
                 bgcolor=_BLUE,
                 color="#FFFFFF",

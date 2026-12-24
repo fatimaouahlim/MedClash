@@ -26,8 +26,8 @@ def test_mode_badge_shows_cloud_and_cache_state() -> None:
     cached_badge = build_mode_badge(False, cached=True)
 
     assert isinstance(cloud_badge.content, ft.Text)
-    assert cloud_badge.content.value == "Mode Cloud"
-    assert cached_badge.content.value == "Mode Hors-ligne (cache)"
+    assert cloud_badge.content.value == "Cloud Mode"
+    assert cached_badge.content.value == "Offline Mode (cache)"
 
 
 def test_legal_notice_is_mandatory_and_visible() -> None:
@@ -36,7 +36,7 @@ def test_legal_notice_is_mandatory_and_visible() -> None:
 
     assert isinstance(notice.content, ft.Text)
     assert notice.content.value == _LEGAL_NOTICE
-    assert "ne remplace pas l'avis" in notice.content.value
+    assert "does not replace advice" in notice.content.value
 
 
 def _collect_texts(control: ft.Control) -> list[str]:
@@ -58,18 +58,18 @@ def _collect_texts(control: ft.Control) -> list[str]:
 def test_home_view_hides_food_section_while_preserving_food_options() -> None:
     """The home view no longer renders food checkboxes, while FOOD_OPTIONS stays available."""
     assert list(FOOD_OPTIONS) == [
-        "Pamplemousse",
-        "Thé vert",
-        "Caféine",
-        "Alcool",
-        "Produits laitiers",
+        "Grapefruit",
+        "Green tea",
+        "Caffeine",
+        "Alcohol",
+        "Dairy products",
     ]
     state: dict[str, Any] = {
         "busy": False,
         "ocr_confirmations": [],
         "identity_resolution": None,
     }
-    med_input = ft.TextField(hint_text="Nom du médicament", expand=True)
+    med_input = ft.TextField(hint_text="Medication name", expand=True)
 
     view = build_home_view(
         state=state,
@@ -90,12 +90,12 @@ def test_home_view_hides_food_section_while_preserving_food_options() -> None:
     all_texts = _collect_texts(view)
     assert "Aliments ou boissons à considérer" not in all_texts
     assert "Sélection facultative." not in all_texts
-    assert "Pamplemousse" not in all_texts
-    assert "Vérifiez les interactions entre vos médicaments" in all_texts
-    assert "Vos médicaments" in all_texts
-    assert "+ Ajouter" in all_texts
-    assert "Vérifier les interactions" in all_texts
-    assert "Importer une ordonnance" in all_texts
+    assert "Grapefruit" not in all_texts
+    assert "Check interactions between your medications" in all_texts
+    assert "My Medications" in all_texts
+    assert "+ Add" in all_texts
+    assert "Analyze Interactions" in all_texts
+    assert "Import an Image" in all_texts
     assert "Aspirine" in all_texts
     assert "Warfarine" in all_texts
 
@@ -115,8 +115,8 @@ def test_mobile_view_uses_ocr_provider_without_direct_desktop_or_cloud_ocr_impor
     mock_page.services = []
     build_mobile_app(mock_page)
     texts = _collect_texts(mock_page.add.call_args.args[0])
-    assert "Prendre une photo" in texts
-    assert "Importer une ordonnance" in texts
+    assert "Take a Photo" in texts
+    assert "Import an Image" in texts
 
 
 def test_home_view_disables_primary_button_when_empty() -> None:
@@ -126,7 +126,7 @@ def test_home_view_disables_primary_button_when_empty() -> None:
         "ocr_confirmations": [],
         "identity_resolution": None,
     }
-    med_input = ft.TextField(hint_text="Nom du médicament", value="", expand=True)
+    med_input = ft.TextField(hint_text="Medication name", value="", expand=True)
     view = build_home_view(
         state=state,
         medication_input=med_input,
@@ -260,7 +260,7 @@ def test_typing_medication_does_not_rebuild_page_or_replace_textfield() -> None:
     root_container = mock_page.add.call_args.args[0]
     text_fields = _find_controls(
         root_container,
-        lambda c: isinstance(c, ft.TextField) and c.hint_text == "Nom du médicament",
+        lambda c: isinstance(c, ft.TextField) and c.hint_text == "Medication name",
     )
     assert len(text_fields) == 1
     med_input = text_fields[0]
@@ -268,7 +268,7 @@ def test_typing_medication_does_not_rebuild_page_or_replace_textfield() -> None:
 
     add_buttons = _find_controls(
         root_container,
-        lambda c: isinstance(c, ft.Button) and c.content == "+ Ajouter",
+        lambda c: isinstance(c, ft.Button) and c.content == "+ Add",
     )
     assert len(add_buttons) == 1
     add_btn = add_buttons[0]
@@ -277,7 +277,7 @@ def test_typing_medication_does_not_rebuild_page_or_replace_textfield() -> None:
         root_container,
         lambda c: isinstance(c, ft.Button)
         and isinstance(c.content, ft.Text)
-        and c.content.value == "Vérifier les interactions",
+        and c.content.value == "Analyze Interactions",
     )
     assert len(analyze_buttons) == 1
     analyze_btn = analyze_buttons[0]
@@ -346,10 +346,10 @@ def test_mobile_settings_has_no_gemini_key_input_or_client_secret() -> None:
     root_container = mock_page.add.call_args.args[0]
     texts = _collect_texts(root_container)
     joined = "\n".join(texts).lower()
-    assert "clé api google gemini" not in joined
-    assert "collez votre clé" not in joined
-    assert "enregistrer" not in joined
-    assert "aucune clé api n'est requise" in joined
+    assert "google gemini api key" not in joined
+    assert "paste your key" not in joined
+    assert "save" not in joined
+    assert "no api key is required" in joined
 
     password_fields = _find_controls(
         root_container,

@@ -14,11 +14,11 @@ from services.local_engine import LocalInteractionEngine
 from services.local_ocr import extract_drugs_offline
 
 FOOD_OPTIONS: tuple[str, ...] = (
-    "Pamplemousse",
-    "Alcool",
-    "Produits laitiers",
-    "Caféine",
-    "Aliments riches en vitamine K / légumes verts",
+    "Grapefruit",
+    "Alcohol",
+    "Dairy products",
+    "Caffeine",
+    "Foods rich in vitamin K / green vegetables",
 )
 
 # Medical palette: white, medical blue (#1E6FD9), and RED / YELLOW / GREEN badges
@@ -34,7 +34,7 @@ TEXT_SECONDARY = "#475569"
 
 BADGE_STYLES: dict[str, tuple[str, str, str, str]] = {
     "RED": ("#DC2626", "#FEF2F2", "#FECACA", "CRITIQUE"),
-    "YELLOW": ("#D97706", "#FFFBEB", "#FDE68A", "PRÉCAUTION"),
+    "YELLOW": ("#D97706", "#FFFBEB", "#FDE68A",     "CAUTION"),
     "GREEN": ("#16A34A", "#F0FDF4", "#BBF7D0", "FAIBLE"),
 }
 
@@ -88,7 +88,7 @@ class HomeView(ft.View):
             color=MEDICAL_BLUE,
         )
         self._ocr_status_text = ft.Text(
-            "Analyse OCR hors-ligne en cours...",
+            "Offline OCR analysis in progress...",
             size=12,
             color=MEDICAL_BLUE,
             weight=ft.FontWeight.W_500,
@@ -104,7 +104,7 @@ class HomeView(ft.View):
         self._meds_list_column = ft.Column(spacing=8)
         self._empty_meds_hint = ft.Container(
             content=ft.Text(
-                "Aucun médicament sélectionné. Scannez une ordonnance, une boîte ou recherchez ci-dessus.",
+                "No medication selected. Scan a prescription or box, or search above.",
                 size=12,
                 color=TEXT_SECONDARY,
                 italic=True,
@@ -113,7 +113,7 @@ class HomeView(ft.View):
         )
 
         self._search_field = ft.TextField(
-            hint_text="Rechercher un médicament (ex : Doliprane, Advil, Warfarine)...",
+            hint_text="Search for a medication (e.g., Doliprane, Advil, Warfarin)...",
             prefix_icon=ft.Icons.SEARCH,
             border_radius=12,
             bgcolor=SURFACE_BG,
@@ -126,7 +126,7 @@ class HomeView(ft.View):
         )
 
         self._analyze_button = ft.FilledButton(
-            content="Analyser les interactions",
+            content="Analyze interactions",
             icon=ft.Icons.HEALTH_AND_SAFETY,
             bgcolor=MEDICAL_BLUE,
             color="#FFFFFF",
@@ -162,7 +162,7 @@ class HomeView(ft.View):
         return [food for food in FOOD_OPTIONS if food in self._selected_foods]
 
     def _build_layout(self) -> list[ft.Control]:
-        status_label = "Mode Cloud & Offline" if self._is_online else "Mode Hors-ligne prêt"
+        status_label = "Cloud & Offline Mode" if self._is_online else "Offline Mode Ready"
         status_badge = ft.Container(
             content=ft.Row(
                 controls=[
@@ -213,7 +213,7 @@ class HomeView(ft.View):
                                         color=TEXT_PRIMARY,
                                     ),
                                     ft.Text(
-                                        "Vérificateur d'interactions médicamenteuses",
+                                        "Medication interaction checker",
                                         size=12,
                                         color=TEXT_SECONDARY,
                                     ),
@@ -234,14 +234,14 @@ class HomeView(ft.View):
         )
 
         scan_section = self._card(
-            title="Importation & Scan hors-ligne",
+            title="Offline Import & Scan",
             subtitle="Extrayez automatiquement vos traitements depuis une photo.",
             body=ft.Column(
                 controls=[
                     ft.Row(
                         controls=[
                             ft.FilledTonalButton(
-                                content="Scanner une ordonnance",
+                                content="Scan a Prescription",
                                 icon=ft.Icons.CAMERA_ALT_OUTLINED,
                                 expand=True,
                                 height=46,
@@ -255,7 +255,7 @@ class HomeView(ft.View):
                                 ),
                             ),
                             ft.FilledTonalButton(
-                                content="Scanner une boîte",
+                                content="Scan a Box",
                                 icon=ft.Icons.QR_CODE_SCANNER,
                                 expand=True,
                                 height=46,
@@ -292,15 +292,15 @@ class HomeView(ft.View):
         )
 
         search_section = self._card(
-            title="Recherche & Autocomplétion",
-            subtitle="Tapez au moins 2 caractères ou ajoutez un nom manuellement.",
+            title="Search & Autocomplete",
+            subtitle="Type at least 2 characters or add a name manually.",
             body=ft.Column(
                 controls=[
                     ft.Row(
                         controls=[
                             self._search_field,
                             ft.FilledButton(
-                                content="Ajouter",
+                                content="Add",
                                 icon=ft.Icons.ADD,
                                 bgcolor=MEDICAL_BLUE,
                                 color="#FFFFFF",
@@ -321,9 +321,9 @@ class HomeView(ft.View):
         )
 
         selected_section = self._card(
-            title="Médicaments sélectionnés",
+            title="Selected Medications",
             header_trailing=ft.TextButton(
-                content="Démo : Warfarine + Aspirine",
+                content="Example: Warfarin + Aspirin",
                 style=ft.ButtonStyle(color=MEDICAL_BLUE),
                 on_click=self._handle_demo_clicked,
             ),
@@ -353,7 +353,7 @@ class HomeView(ft.View):
 
         food_section = self._card(
             title="Habitudes alimentaires",
-            subtitle="Sélectionnez vos consommations fréquentes pour vérifier les interactions.",
+            subtitle="Select frequent consumptions to check interactions.",
             body=ft.Row(
                 controls=food_chips,
                 wrap=True,
@@ -417,7 +417,7 @@ class HomeView(ft.View):
 
     async def _pick_and_extract_image(self, source_type: SourceType) -> None:
         files = await self._file_picker.pick_files(
-            dialog_title="Sélectionner une image (ordonnance ou boîte)",
+            dialog_title="Select an image (prescription or box)",
             file_type=ft.FilePickerFileType.IMAGE,
             allow_multiple=False,
         )
@@ -428,7 +428,7 @@ class HomeView(ft.View):
         if not picked.path:
             _show_feedback(
                 self._host_page,
-                "Chemin local introuvable pour l'image sélectionnée.",
+                "Local path for the selected image was not found.",
                 is_error=True,
             )
             return
@@ -446,17 +446,17 @@ class HomeView(ft.View):
             if added > 0:
                 _show_feedback(
                     self._host_page,
-                    f"{added} médicament(s) reconnu(s) et ajouté(s) hors-ligne.",
+                    f"{added} medication(s) recognized and added offline.",
                 )
             else:
                 _show_feedback(
                     self._host_page,
-                    "Aucun nouveau médicament détecté sur cette image.",
+                    "No new medication detected in this image.",
                 )
         except Exception as exc:
             _show_feedback(
                 self._host_page,
-                f"Erreur OCR : {exc}",
+                f"OCR error: {exc}",
                 is_error=True,
             )
         finally:
@@ -505,9 +505,9 @@ class HomeView(ft.View):
             display = str(item["display"])
             molecule = item["molecule"]
             subtitle = (
-                f"Molécule active : {molecule}"
+                f"Active ingredient: {molecule}"
                 if molecule
-                else "Non reconnu dans la base locale (sera marqué inconnu)"
+                else "Not recognized in the local database (marked unknown)"
             )
             subtitle_color = MEDICAL_BLUE_DARK if molecule else "#B45309"
 
@@ -597,7 +597,7 @@ class HomeView(ft.View):
                                         color=TEXT_PRIMARY,
                                     ),
                                     ft.Text(
-                                        f"Molécule : {molecule}",
+                                        f"Molecule: {molecule}",
                                         size=11,
                                         color=TEXT_SECONDARY,
                                     ),
@@ -630,7 +630,7 @@ class HomeView(ft.View):
                         controls=[
                             ft.Icon(ft.Icons.INFO_OUTLINE, size=18, color="#D97706"),
                             ft.Text(
-                                f"Ajouter « {query} » comme médicament non répertorié",
+                                f"Add \"{query}\" as an unlisted medication",
                                 size=13,
                                 color=TEXT_PRIMARY,
                                 expand=True,
@@ -665,7 +665,7 @@ class HomeView(ft.View):
         _safe_update(self._search_field)
         self._hide_suggestions()
         if not added:
-            _show_feedback(self._host_page, f"{raw_value} est déjà dans la liste.")
+            _show_feedback(self._host_page, f"{raw_value} is already in the list.")
 
     def _handle_demo_clicked(self, _e: ft.ControlEvent) -> None:
         self.add_medication("Warfarine", source_type="manual")
@@ -704,7 +704,7 @@ class HomeView(ft.View):
 
         self._preview_column.controls.append(
             ft.Text(
-                f"Résultat de l'analyse ({result.get('mode', 'LOCAL')})",
+                f"Analysis result ({result.get('mode', 'LOCAL')})",
                 size=16,
                 weight=ft.FontWeight.BOLD,
                 color=TEXT_PRIMARY,
@@ -721,13 +721,13 @@ class HomeView(ft.View):
                             ft.Column(
                                 controls=[
                                     ft.Text(
-                                        f"{label} — Aucune interaction critique détectée",
+                                        f"{label} — No critical interaction detected",
                                         size=14,
                                         weight=ft.FontWeight.W_600,
                                         color=fg,
                                     ),
                                     ft.Text(
-                                        "Aucune interaction connue entre les substances reconnues.",
+                                        "No known interaction between the recognized substances.",
                                         size=12,
                                         color=TEXT_SECONDARY,
                                     ),
@@ -787,7 +787,7 @@ class HomeView(ft.View):
                     card_body.append(
                         ft.Container(
                             content=ft.Text(
-                                f"Pourquoi cette interaction : {mechanism_text}",
+                                f"Why this interaction occurs: {mechanism_text}",
                                 size=12,
                                 weight=ft.FontWeight.W_500,
                                 color=MEDICAL_BLUE_DARK,
@@ -828,7 +828,7 @@ class HomeView(ft.View):
                             border_radius=10,
                         ),
                         ft.Text(
-                            f"Source : {item.get('source', '')}",
+                            f"Source: {item.get('source', '')}",
                             size=11,
                             color=TEXT_SECONDARY,
                         ),
@@ -852,7 +852,7 @@ class HomeView(ft.View):
             self._preview_column.controls.append(
                 ft.Container(
                     content=ft.Text(
-                        "Médicaments non trouvés localement : " + ", ".join(unknown),
+                        "Medications not found locally: " + ", ".join(unknown),
                         size=12,
                         color="#92400E",
                     ),

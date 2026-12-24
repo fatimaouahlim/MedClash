@@ -729,3 +729,241 @@ Traceback (most recent call last):
   File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
     raise effect
 TimeoutError: offline
+2026-12-24 23:38:53,597 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:38:55,951 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline
+2026-12-24 23:39:53,683 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:39:54,934 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline
+2026-12-24 23:40:19,500 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:40:21,573 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline
+2026-12-24 23:40:45,813 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:40:46,898 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline
+2026-12-24 23:41:50,384 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:41:51,838 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline
+2026-12-24 23:42:49,587 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:42:51,471 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline
+2026-12-24 23:43:23,492 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 117, in _analyze_cloud
+    result = self.cloud_engine.analyze(
+        medications,
+        foods=foods,
+        confirmed_products=confirmed_map,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+services.interaction_store.StoreUnavailableError: missing
+2026-12-24 23:43:25,063 ERROR medclash.sync: Cloud engine analysis failed
+Traceback (most recent call last):
+  File "C:\Users\HP\MedClash\services\sync_manager.py", line 105, in _analyze_cloud
+    result = self.cloud_engine.analyze_interactions(
+        medications,
+    ...<2 lines>...
+        confirmed_identities=confirmed_identities,
+    )
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Python\pythoncore-3.15-64\Lib\unittest\mock.py", line 1241, in _execute_mock_call
+    raise effect
+TimeoutError: offline

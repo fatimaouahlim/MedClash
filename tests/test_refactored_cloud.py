@@ -316,13 +316,13 @@ def test_format_results_as_text_contract_and_no_debug_by_default(
         ],
     }
     engine = CloudEngine(_make_resolver(products), store, explainer)
-    result = engine.analyze(["Excedrin", "codeine ibuprofen", "unknown"], foods=["Pamplemousse"])
+    result = engine.analyze(["Excedrin", "codeine ibuprofen", "unknown"], foods=["Grapefruit"])
     text = format_results_as_text(result)
 
-    assert "[JAUNE] Aspirine + Ibuprofène" in text
+    assert "[YELLOW] Aspirine + Ibuprofène" in text
     assert "DDInter 2.0" in text
-    assert "Paires sans information trouvée" in text
-    assert "Outil éducatif d'aide à la compréhension" in text
+    assert "Pairs with no information found" in text
+    assert "Educational tool for understanding medication safety" in text
     assert "MEDCLASH_DEBUG=1" not in text
     assert "Diagnostic technique" not in text
 

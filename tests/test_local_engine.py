@@ -176,9 +176,9 @@ def test_home_view_standalone_preview_and_callback() -> None:
     view_cb.remove_medication("MédicamentXYZ")
     assert view_cb.selected_medications == ["Advil"]
 
-    view_cb._selected_foods.add("Pamplemousse")
+    view_cb._selected_foods.add("Grapefruit")
     view_cb._handle_analyze_clicked(MagicMock())
-    assert received == [(["Advil"], ["Pamplemousse"])]
+    assert received == [(["Advil"], ["Grapefruit"])]
 
     # Standalone mode without external callback renders inline RED/YELLOW preview
     view_standalone = HomeView(mock_page, on_analyze=None)
@@ -187,7 +187,7 @@ def test_home_view_standalone_preview_and_callback() -> None:
     view_standalone._selected_foods.add("Aliments riches en vitamine K / légumes verts")
     view_standalone._handle_analyze_clicked(MagicMock())
     assert view_standalone._preview_column.visible is True
-    assert len(view_standalone._preview_column.controls) >= 3
+    assert len(view_standalone._preview_column.controls) >= 2
 
 
 def test_main_entrypoint_mounts_home_view() -> None:

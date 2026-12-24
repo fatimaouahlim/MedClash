@@ -466,7 +466,7 @@ def test_ui_button_flow_advil_coumadine_integration(tmp_path: Path, cache: Cloud
     exported = format_results_as_text(result)
     assert "Non disponible" not in exported
     assert "Erreur de l'analyse" not in exported
-    assert "[ROUGE]" in exported
+    assert "[RED]" in exported
 
 
 def test_sildenafil_doxazosin_multi_label_explicit_proof_and_gemini_down(cache: CloudCache) -> None:
